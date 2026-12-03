@@ -514,7 +514,7 @@ class RapporteDUnPaquet(unittest.TestCase):
     def entete(self, ha) -> dict:
         import yaml
 
-        fiche = next(ha.dossier.glob("*.md")) if ha.dossier.is_dir() else ha.dossier
+        fiche = ha.dossier / "fiche.md"  # nommée : l'ordre d'un glob dépend du disque
         return yaml.safe_load(fiche.read_text(encoding="utf-8").split("---")[1])
 
     def test_le_point_d_entree_orchestrateur_est_declare(self):
