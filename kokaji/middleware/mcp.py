@@ -53,7 +53,7 @@ CONSIGNES = (
     "Pour changer une définition : lis-la (`harness_lire`), propose, fais "
     "éprouver (`proposition_eprouver`) jusqu'à ce qu'elle tienne, puis scelle "
     "(`proposition_sceller`). Une proposition a pour clés possibles : kata, "
-    "retirer, chaine, trempe, source, template, importe. La pratique (les "
+    "retirer, chaine, trempe, source, template, importe, skills, orchestrateur. La pratique (les "
     "conversations, les sujets) n'est pas sur cette surface."
 )
 
@@ -74,7 +74,7 @@ HARNESS = {"type": "string", "description": "l'id du harness"}
 PROPOSITION = {
     "type": "object",
     "description": "les changements proposés — clés : kata, retirer, chaine, trempe, "
-    "source, template, importe ; voir `harness_lire` pour la forme en place",
+    "source, template, importe, skills, orchestrateur ; voir `harness_lire` pour la forme en place",
 }
 
 
@@ -107,8 +107,9 @@ OUTILS: tuple[Outil, ...] = (
     Outil("harness_lister", "Mes harness, mon rôle sur chacun, et le harness d'exemple copiable.",
           LECTURE, {}, (), _commun("/harness")),
     Outil("harness_lire",
-          "La définition d'un harness en forme éditable : gabarit, cibles, kata (triplet, "
-          "source, contrat), chaîne, trempe, dernier scellement, membres.",
+          "La définition d'un harness en forme éditable : forme, gabarit, cibles, kata (triplet, "
+          "source, contrat, skills), skills et orchestrateur (forme agent), chaîne, trempe, "
+          "dernier scellement, membres.",
           LECTURE, {"harness": HARNESS}, ("harness",), _sur("/conception")),
     Outil("coupe_voir",
           "La coupe d'un kata pour une cible, forgée en mémoire depuis la définition en place "
@@ -246,8 +247,12 @@ PROPOSITION_FORME = {
     "trempe": "les seuils, les checks de session et le vocabulaire interdit",
     "source": "la source d'un kata : son densho, par id de kata",
     "template": "le texte du gabarit — une chaîne, pas une structure",
-    "importe": "la provenance d'un texte importé, par quoi ; une provenance sans "
-               "`source` n'enregistre rien",
+    "importe": "la provenance d'un texte importé, par quoi (un kata, `template`, "
+               "`skill.<id>`, `orchestrateur`) ; une provenance sans `source` n'enregistre rien",
+    "skills": "harness agent : `familles` (le rangement), `liste` (id, famille, et `texte` "
+              "= le fichier SKILL.md entier), `retirer` (des id de skills)",
+    "orchestrateur": "harness agent : nom, description, outils (des capacités), skills, "
+                     "et `texte` = sa source, où `{{ table_des_kata }}` se résout",
 }
 
 

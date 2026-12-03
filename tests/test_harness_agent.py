@@ -88,7 +88,7 @@ def _ecrire(racine: Path, manifest: str = AGENT, skills: dict | None = None) -> 
         (racine / d).mkdir(parents=True, exist_ok=True)
     (racine / "template.md").write_text("{{ role }}\n\n{{ skills }}", encoding="utf-8")
     (racine / "registre.yaml").write_text(REGISTRE, encoding="utf-8")
-    (racine / "kata" / "k1.yaml").write_text("role: r", encoding="utf-8")
+    (racine / "kata" / "k1.yaml").write_text("version: 0.1.0\nrole: r", encoding="utf-8")
     (racine / "agent" / "o.md").write_text("Tu orchestres.", encoding="utf-8")
     (racine / "hote" / "x.json").write_text("{}", encoding="utf-8")
     for nom, texte in (skills if skills is not None else {"s1": _skill("s1"), "s2": _skill("s2")}).items():
@@ -538,6 +538,177 @@ class RapporteDUnPaquet(unittest.TestCase):
         with self.assertRaises(ValueError) as err:
             self.rapporter(conversation, point_d_entree="orchestrateur")
         self.assertIn("réservé à un harness `forme: agent`", str(err.exception))
+
+
+class PropositionAgent(unittest.TestCase):
+    """Lot D — les skills et l'orchestrateur se proposent, s'éprouvent, se scellent (D23.9)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.racine = _ecrire(Path(self._tmp.name) / "h")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def juger(self, donnees: dict):
+        from kokaji.conception import Proposition, juger
+
+        return juger(self.racine, Proposition.depuis(donnees))
+
+    def sceller(self, donnees: dict):
+        from kokaji.conception import Proposition, sceller
+
+        return sceller(self.racine, Proposition.depuis(donnees), auteur="a", motif="m")
+
+    def test_un_skill_neuf_s_ajoute_avec_son_texte(self):
+        donnees = {
+            "skills": {"liste": [{"id": "s3", "famille": "f1", "texte": _skill("s3")}]},
+            "kata": [{"id": "k1", "skills": ["s1", "s2", "s3"]}],
+        }
+        verdict = self.juger(donnees)
+        self.assertTrue(verdict.tient, (verdict.fautes, verdict.anomalies))
+        self.assertIn("skills.s3 : absent → déclaré", [str(c) for c in verdict.changements])
+        self.sceller(donnees)
+        self.assertEqual((self.racine / "skills" / "s3" / "SKILL.md").read_text(encoding="utf-8"), _skill("s3"))
+        h = charger(self.racine)
+        self.assertEqual(h.kata_par_id("k1").skills, ("s1", "s2", "s3"))
+
+    def test_un_skill_retire_ne_laisse_ni_reference_ni_fichier(self):
+        donnees = {"skills": {"retirer": ["s2"]}}
+        self.assertTrue(self.juger(donnees).tient)
+        self.sceller(donnees)
+        h = charger(self.racine)
+        self.assertEqual([s.id for s in h.skills], ["s1"])
+        self.assertEqual(h.kata_par_id("k1").skills, ("s1",))
+        self.assertEqual(h.orchestrateur.skills, ())
+        self.assertFalse((self.racine / "skills" / "s2").exists())
+
+    def test_l_orchestrateur_se_reecrit(self):
+        donnees = {"orchestrateur": {"description": "neuve", "texte": "Tu choisis.\n\n{{ table_des_kata }}\n"}}
+        self.assertTrue(self.juger(donnees).tient)
+        self.sceller(donnees)
+        h = charger(self.racine)
+        self.assertEqual(h.orchestrateur.description, "neuve")
+        self.assertIn("{{ table_des_kata }}", h.orchestrateur.source.read_text(encoding="utf-8"))
+
+    def test_un_texte_renvoye_identique_n_est_pas_un_changement(self):
+        verdict = self.juger({"skills": {"liste": [{"id": "s1", "texte": _skill("s1")}]}})
+        self.assertEqual(verdict.changements, ())
+
+    def test_l_epreuve_forge_l_orchestrateur(self):
+        verdict = self.juger({"orchestrateur": {"texte": "{{ role }}"}})
+        self.assertFalse(verdict.tient)
+        self.assertIn("seule {{ table_des_kata }} se résout ici", " ".join(verdict.fautes))
+
+    def test_l_epreuve_trempe_l_orchestrateur(self):
+        verdict = self.juger({
+            "trempe": {"vocabulaire_interdit": ["banni"]},
+            "orchestrateur": {"texte": "Un mot banni."},
+        })
+        self.assertIn("paquet/orchestrateur", " ".join(verdict.anomalies))
+
+    def test_une_provenance_d_import_est_estampillee(self):
+        self.sceller({
+            "skills": {"liste": [{"id": "s1", "texte": _skill("s1", "autre")}]},
+            "importe": {"skill.s1": {"source": "un paquet"}},
+        })
+        import yaml
+
+        manifest = yaml.safe_load((self.racine / "harness.yaml").read_text(encoding="utf-8"))
+        prov = manifest["skills"]["liste"][0]["provenance"]
+        self.assertEqual(prov["source"], "un paquet")
+        self.assertEqual(len(prov["checksum_import"]), 64)
+
+    def test_le_vocabulaire_de_skills_est_ferme(self):
+        from kokaji.conception import Proposition
+
+        with self.assertRaises(ValueError):
+            Proposition.depuis({"skills": {"ajouter": []}})
+        with self.assertRaises(ValueError):
+            Proposition.depuis({"skills": {"liste": [{"famille": "f1"}]}})
+        with self.assertRaises(TypeError):
+            Proposition.depuis({"orchestrateur": {"texte": ["non"]}})
+
+    def test_harness_lire_rend_la_forme_agent(self):
+        from fastapi.testclient import TestClient
+
+        from kokaji.middleware.service import creer
+
+        d = TestClient(creer(charger(self.racine), Path(self._tmp.name))).get("/conception").json()
+        self.assertEqual(d["harness"]["forme"], "agent")
+        self.assertEqual(d["skills"]["familles"], ["f1", "f2"])
+        self.assertEqual([s["id"] for s in d["skills"]["liste"]], ["s1", "s2"])
+        self.assertEqual(d["skills"]["liste"][0]["texte"], _skill("s1"))
+        self.assertEqual(d["orchestrateur"]["texte"], "Tu orchestres.")
+        self.assertEqual(d["kata"][0]["skills"], ["s1", "s2"])
+        self.assertEqual(d["cibles"][0]["packaging"], "agent")
+
+
+class ImporterUnPaquet(unittest.TestCase):
+    """Lot D — `kokaji paquet importer` rend une proposition, n'écrit rien (D23.9)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.atelier = RACINE_PRODUIT / "atelier" / "agent"
+        forger_harness(charger(cls.atelier), sortie=cls._tmp.name)
+        cls.paquet = Path(cls._tmp.name) / "atelier-agent" / "paquet"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_critere_6_le_paquet_forge_revient_et_tient(self):
+        from kokaji.conception import Proposition, juger
+        from kokaji.conception.paquet import importer_paquet
+
+        fait = importer_paquet(self.paquet, harness=charger(self.atelier), source="essai")
+        verdict = juger(self.atelier, Proposition.depuis(fait.proposition))
+        self.assertTrue(verdict.tient, (verdict.fautes, verdict.anomalies))
+        # Les textes reviennent identiques : seule la provenance s'ajoute.
+        self.assertFalse([c for c in verdict.changements if c.ou.endswith(".texte")])
+        self.assertIn("{{ table_des_kata }}", fait.proposition["orchestrateur"]["texte"])
+        self.assertEqual(fait.proposition["orchestrateur"]["outils"], ["lecture", "recherche"])
+
+    def test_sans_harness_les_trous_sont_marques_jamais_inventes(self):
+        from kokaji.conception import Proposition
+        from kokaji.conception.paquet import A_RANGER, importer_paquet
+
+        fait = importer_paquet(self.paquet)
+        Proposition.depuis(fait.proposition)
+        self.assertEqual(fait.proposition["skills"]["familles"], [A_RANGER])
+        self.assertEqual({s["famille"] for s in fait.proposition["skills"]["liste"]}, {A_RANGER})
+        self.assertEqual(fait.proposition["orchestrateur"]["outils"], [])
+        dits = " ".join(fait.a_ecrire)
+        for trou in ("skills.familles", "kata[].skills", "(read, search)", "orchestrateur.skills"):
+            self.assertIn(trou, dits)
+        self.assertNotIn("kata", fait.proposition)
+
+    def test_la_table_tenue_a_la_main_est_signalee(self):
+        from kokaji.conception.paquet import importer_paquet
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "agents").mkdir()
+            (Path(tmp) / "agents" / "o.md").write_text("---\nname: o\ndescription: d\n---\n\nCorps.\n", encoding="utf-8")
+            fait = importer_paquet(Path(tmp))
+        self.assertIn("orchestrateur.texte : placer `{{ table_des_kata }}`", " ".join(fait.a_ecrire))
+
+    def test_rien_n_est_ecrit(self):
+        import subprocess
+
+        avant = sorted(p.relative_to(self.paquet) for p in self.paquet.rglob("*"))
+        sortie = subprocess.run(
+            [sys.executable, "-m", "kokaji.cli", "paquet", "importer", str(self.paquet)],
+            capture_output=True, text=True, cwd=RACINE_PRODUIT, check=True,
+        ).stdout
+        self.assertTrue(sortie.startswith("# Proposition rendue"))
+        self.assertEqual(sorted(p.relative_to(self.paquet) for p in self.paquet.rglob("*")), avant)
+
+    def test_un_dossier_vide_est_refuse(self):
+        from kokaji.conception.paquet import PaquetIllisible, importer_paquet
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(PaquetIllisible):
+            importer_paquet(Path(tmp))
 
 
 if __name__ == "__main__":

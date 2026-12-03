@@ -115,6 +115,14 @@ class Proposition:
     `template` porte le gabarit entier, texte brut avec ses variables : c'est le
     fichier que le manifest désigne, la doctrine commune à toute la chaîne
     (RFC-010 D10.1). Absent, le gabarit ne bouge pas.
+
+    `skills` et `orchestrateur` portent la forme agent (RFC-023 D23.9).
+    `skills` a trois entrées : `familles` (le rangement, remplacé s'il est
+    donné), `liste` (un skill par entrée, fusionné par `id` ; `texte` porte le
+    fichier SKILL.md entier) et `retirer` (des ids, retirés aussi des kata et
+    de l'orchestrateur qui les mobilisaient). `orchestrateur` est fusionné clé
+    à clé ; `texte` porte sa source. Leur provenance passe par `importe`, sous
+    `skill.<id>` et `orchestrateur`.
     """
 
     kata: list[dict] = field(default_factory=list)
@@ -127,6 +135,8 @@ class Proposition:
     # gabarit (`template`) : `source` obligatoire, `version_source` et
     # `date_import` libres. Un texte de kata voyage dans `source.<id>.texte`.
     importe: dict[str, dict] = field(default_factory=dict)
+    skills: dict = field(default_factory=dict)
+    orchestrateur: dict = field(default_factory=dict)
 
     @property
     def vide(self) -> bool:
@@ -138,12 +148,20 @@ class Proposition:
             or self.source
             or self.template is not None
             or self.importe
+            or self.skills
+            or self.orchestrateur
         )
 
     @property
     def touche_le_texte(self) -> bool:
         """Le gabarit ou un densho bougent — ce qu'un harness adopté ne sait pas recevoir."""
-        return self.template is not None or bool(self.source) or bool(self.importe)
+        return (
+            self.template is not None
+            or bool(self.source)
+            or bool(self.importe)
+            or bool(self.skills)
+            or bool(self.orchestrateur)
+        )
 
     @property
     def textes(self) -> dict[str, str]:
@@ -154,7 +172,18 @@ class Proposition:
             if isinstance(variables, dict) and "texte" in variables
         }
 
-    CLES: ClassVar[tuple[str, ...]] = ("kata", "retirer", "chaine", "trempe", "source", "template", "importe")
+    @property
+    def textes_de_skills(self) -> dict[str, str]:
+        """Les skills dont la proposition apporte le fichier, servi tel quel."""
+        return {
+            str(s["id"]): s["texte"]
+            for s in self.skills.get("liste") or []
+            if isinstance(s, dict) and isinstance(s.get("texte"), str)
+        }
+
+    CLES: ClassVar[tuple[str, ...]] = (
+        "kata", "retirer", "chaine", "trempe", "source", "template", "importe", "skills", "orchestrateur",
+    )
 
     @classmethod
     def depuis(cls, donnees: dict) -> Proposition:
@@ -174,7 +203,21 @@ class Proposition:
         for quoi, prov in importe.items():
             if not str(prov.get("source") or "").strip():
                 raise ValueError(f"importe.{quoi} : une provenance dit d'où vient le texte (`source`)")
+        skills = dict(donnees.get("skills") or {})
+        hors = set(skills) - {"familles", "liste", "retirer"}
+        if hors:
+            raise ValueError(f"skills : clé(s) inconnue(s) {', '.join(sorted(hors))} (attendu : familles, liste, retirer)")
+        for rang, entree in enumerate(skills.get("liste") or []):
+            if not isinstance(entree, dict) or not str(entree.get("id") or "").strip():
+                raise ValueError(f"skills.liste[{rang}] : un skill proposé porte un `id`")
+            if "texte" in entree and not isinstance(entree["texte"], str):
+                raise TypeError(f"skills.liste[{rang}].texte : le fichier SKILL.md, en texte")
+        orchestrateur = dict(donnees.get("orchestrateur") or {})
+        if "texte" in orchestrateur and not isinstance(orchestrateur["texte"], str):
+            raise TypeError("orchestrateur.texte : la source de l'orchestrateur, en texte")
         return cls(
+            skills=skills,
+            orchestrateur=orchestrateur,
             kata=list(donnees.get("kata") or []),
             retirer=[str(x) for x in (donnees.get("retirer") or [])],
             chaine=dict(donnees.get("chaine") or {}),

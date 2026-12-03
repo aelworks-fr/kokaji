@@ -21,6 +21,7 @@ import yaml
 
 from ..forge import ForgeImpossible
 from ..forge.coupe import VARIABLE, Coupe, charger_registre, forger
+from ..forge.paquet import forger_orchestrateur
 from ..hds import ManifestInvalide, charger
 from ..trempe.statique import verifier
 from .modele import Changement, Proposition, Verdict
@@ -232,7 +233,85 @@ def appliquer(manifest: dict, proposition: Proposition, copier: bool = True) -> 
             courant.update(propose)
         else:
             apres[section] = dict(propose)
+    _appliquer_la_forme_agent(apres, proposition)
     return apres
+
+
+SOURCE_DE_SKILL = "skills/{id}/SKILL.md"
+SOURCE_D_ORCHESTRATEUR = "agent/orchestrateur.md"
+
+
+def _appliquer_la_forme_agent(apres: dict, proposition: Proposition) -> None:
+    """Les skills et l'orchestrateur (RFC-023 D23.9), fusionnés comme un kata.
+
+    Le texte ne va pas au manifest : il va au fichier que l'entrée désigne, et
+    seule sa provenance, s'il est importé, reste au manifest.
+    """
+    propose = proposition.skills
+    if propose:
+        bloc = apres.get("skills")
+        if not isinstance(bloc, dict):
+            bloc = {}
+            apres["skills"] = bloc
+        if "familles" in propose:
+            bloc["familles"] = list(propose.get("familles") or [])
+        liste = bloc.get("liste")
+        if not isinstance(liste, list):
+            liste = []
+            bloc["liste"] = liste
+        for entree in propose.get("liste") or []:
+            id_skill = str(entree["id"]).strip()
+            existant = _entree(liste, id_skill)
+            valeurs = {k: v for k, v in entree.items() if k != "texte"}
+            if existant is None:
+                existant = dict(valeurs)
+                existant.setdefault("source", SOURCE_DE_SKILL.format(id=id_skill))
+                liste.append(existant)
+            else:
+                for cle, valeur in valeurs.items():
+                    if existant.get(cle) != valeur:
+                        existant[cle] = valeur
+            texte = entree.get("texte")
+            prov = proposition.importe.get(f"skill.{id_skill}")
+            if isinstance(texte, str) and prov is not None:
+                existant["provenance"] = _provenance(prov, texte)
+        partants = {str(x) for x in propose.get("retirer") or []}
+        if partants:
+            bloc["liste"] = [s for s in liste if str(s.get("id")) not in partants]
+            # Un skill retiré ne laisse aucune référence derrière lui.
+            for k in apres.get("kata") or []:
+                if any(s in partants for s in k.get("skills") or []):
+                    k["skills"] = [s for s in k["skills"] if s not in partants]
+            orch = apres.get("orchestrateur")
+            if isinstance(orch, dict) and any(s in partants for s in orch.get("skills") or []):
+                orch["skills"] = [s for s in orch["skills"] if s not in partants]
+
+    if proposition.orchestrateur:
+        orch = apres.get("orchestrateur")
+        if not isinstance(orch, dict):
+            orch = {}
+            apres["orchestrateur"] = orch
+        for cle, valeur in proposition.orchestrateur.items():
+            if cle != "texte" and orch.get(cle) != valeur:
+                orch[cle] = valeur
+        orch.setdefault("source", SOURCE_D_ORCHESTRATEUR)
+        texte = proposition.orchestrateur.get("texte")
+        prov = proposition.importe.get("orchestrateur")
+        if isinstance(texte, str) and prov is not None:
+            orch["provenance"] = _provenance(prov, texte)
+
+
+def textes_de_la_forme_agent(apres: dict, proposition: Proposition) -> dict[str, str]:
+    """Les fichiers que la proposition écrit pour la forme agent : chemin → texte."""
+    ecrits: dict[str, str] = {}
+    for id_skill, texte in proposition.textes_de_skills.items():
+        entree = _entree((apres.get("skills") or {}).get("liste") or [], id_skill)
+        ecrits[str((entree or {}).get("source") or SOURCE_DE_SKILL.format(id=id_skill))] = texte
+    texte = proposition.orchestrateur.get("texte")
+    if isinstance(texte, str):
+        source = (apres.get("orchestrateur") or {}).get("source") or SOURCE_D_ORCHESTRATEUR
+        ecrits[str(source)] = texte
+    return ecrits
 
 
 def _provenance(declaree: dict, texte: str) -> dict:
@@ -255,7 +334,11 @@ def chemin_du_template(manifest: dict) -> str:
 
 
 def _changements(
-    avant: dict, apres: dict, proposition: Proposition, template_avant: str | None = None
+    avant: dict,
+    apres: dict,
+    proposition: Proposition,
+    template_avant: str | None = None,
+    textes_avant: dict[str, str] | None = None,
 ) -> list[Changement]:
     """Ce qui a bougé, nommé assez précisément pour être relu."""
     trouves: list[Changement] = []
@@ -310,6 +393,45 @@ def _changements(
                 trouves.append(Changement(f"source.{id_kata}.{cle}", "…", "…"))
     if "template" in proposition.importe and proposition.template is not None:
         trouves.append(Changement("importe.template", "…", "un texte, tel quel"))
+
+    # La forme agent (RFC-023 D23.9) : le rangement, chaque skill, l'orchestrateur.
+    sk_avant, sk_apres = avant.get("skills") or {}, apres.get("skills") or {}
+    if list(sk_avant.get("familles") or []) != list(sk_apres.get("familles") or []):
+        trouves.append(Changement(
+            "skills.familles",
+            yaml.safe_dump(list(sk_avant.get("familles") or []), default_flow_style=True).strip(),
+            yaml.safe_dump(list(sk_apres.get("familles") or []), default_flow_style=True).strip(),
+        ))
+    ids_av = [str(s.get("id")) for s in sk_avant.get("liste") or []]
+    ids_ap = [str(s.get("id")) for s in sk_apres.get("liste") or []]
+    for id_skill in ids_ap:
+        if id_skill not in ids_av:
+            trouves.append(Changement(f"skills.{id_skill}", "absent", "déclaré"))
+        elif _entree(sk_avant.get("liste") or [], id_skill) != _entree(sk_apres.get("liste") or [], id_skill):
+            trouves.append(Changement(f"skills.{id_skill}", "…", "…"))
+    for id_skill in ids_av:
+        if id_skill not in ids_ap:
+            trouves.append(Changement(f"skills.{id_skill}", id_skill, "retiré"))
+    # Un texte renvoyé identique n'est pas un changement — comme le gabarit.
+    textes_avant = textes_avant or {}
+    for id_skill, texte in proposition.textes_de_skills.items():
+        entree = _entree(sk_apres.get("liste") or [], id_skill) or {}
+        chemin = str(entree.get("source") or SOURCE_DE_SKILL.format(id=id_skill))
+        if textes_avant.get(chemin) != texte:
+            trouves.append(Changement(f"skills.{id_skill}.texte", "…", "un texte, tel quel"))
+    or_avant, or_apres = avant.get("orchestrateur") or {}, apres.get("orchestrateur") or {}
+    for cle in sorted(set(or_avant) | set(or_apres)):
+        if or_avant.get(cle) != or_apres.get(cle):
+            trouves.append(Changement(
+                f"orchestrateur.{cle}",
+                yaml.safe_dump(or_avant.get(cle), default_flow_style=True).strip(),
+                yaml.safe_dump(or_apres.get(cle), default_flow_style=True).strip(),
+            ))
+    texte = proposition.orchestrateur.get("texte")
+    if isinstance(texte, str):
+        chemin = str(or_apres.get("source") or SOURCE_D_ORCHESTRATEUR)
+        if textes_avant.get(chemin) != texte:
+            trouves.append(Changement("orchestrateur.texte", "…", "un texte, tel quel"))
     return trouves
 
 
@@ -355,6 +477,12 @@ def copie_eprouvee(racine: Path, apres: dict, proposition: Proposition) -> Itera
 
         for id_kata, texte in proposition.textes.items():
             fichier = copie / "kata" / f"{id_kata}.md"
+            fichier.parent.mkdir(parents=True, exist_ok=True)
+            fichier.write_text(texte, encoding="utf-8")
+        for relatif, texte in textes_de_la_forme_agent(apres, proposition).items():
+            fichier = copie / relatif
+            if copie.resolve() not in fichier.resolve().parents:
+                continue  # le manifest refusera ce chemin ; on n'écrit pas hors de la copie
             fichier.parent.mkdir(parents=True, exist_ok=True)
             fichier.write_text(texte, encoding="utf-8")
         for id_kata in sorted((neufs | set(proposition.source)) - set(proposition.textes)):
@@ -437,7 +565,12 @@ def juger(racine: Path, proposition: Proposition) -> Verdict:
     template_avant = (
         fichier_template.read_text(encoding="utf-8") if fichier_template.is_file() else None
     )
-    changements = tuple(_changements(avant, apres, proposition, template_avant))
+    textes_avant = {
+        relatif: (racine / relatif).read_text(encoding="utf-8")
+        for relatif in textes_de_la_forme_agent(apres, proposition)
+        if (racine / relatif).is_file()
+    }
+    changements = tuple(_changements(avant, apres, proposition, template_avant, textes_avant))
 
     # Un texte importé dit d'où il vient (RFC-011, sabotage 3) — même par
     # l'appel direct, sans passer par `Proposition.depuis`.
@@ -476,6 +609,13 @@ def juger(racine: Path, proposition: Proposition) -> Verdict:
                 forger(harness, kata, cible, template, registre)
                 for cible in harness.cibles
                 for kata in harness.kata
+            ]
+            # L'orchestrateur est servi à l'hôte : il s'éprouve comme une coupe
+            # (RFC-023 D23.5), avec la seule variable qu'il admet résolue.
+            coupes += [
+                Coupe(kata="orchestrateur", cible=c.id, texte=forger_orchestrateur(harness, c), estampille=None)
+                for c in harness.cibles
+                if c.packaging == "agent"
             ]
         except ForgeImpossible as err:
             # Assembler est déjà un test : un template dont une variable n'a pas

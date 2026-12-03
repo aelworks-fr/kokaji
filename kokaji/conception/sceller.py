@@ -32,6 +32,7 @@ from .brouillon import (
     chemin_du_template,
     juger,
     source_neuve,
+    textes_de_la_forme_agent,
 )
 from .depot import commiter
 from .modele import Proposition, Scellement, Verdict
@@ -185,6 +186,26 @@ def sceller(
             fichier_template.read_text(encoding="utf-8") != proposition.template
         ):
             fichier_template.write_text(proposition.template, encoding="utf-8")
+
+    # La forme agent (RFC-023 D23.9) : les skills et l'orchestrateur, tels quels,
+    # là où le manifest les range. Un skill retiré emporte son fichier : il ne
+    # vit qu'une fois (R2.9), et un fichier que rien ne cite est un piège.
+    for relatif, texte in textes_de_la_forme_agent(apres, proposition).items():
+        fichier = racine / relatif
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_text(texte, encoding="utf-8")
+    sources_avant = {
+        str(s.get("id")): str(s.get("source") or "")
+        for s in (yaml.safe_load((racine / "harness.yaml").read_text(encoding="utf-8")) or {})
+        .get("skills", {}).get("liste") or []
+    }
+    for id_skill in proposition.skills.get("retirer") or []:
+        relatif = sources_avant.get(str(id_skill))
+        fichier = racine / relatif if relatif else None
+        if fichier and fichier.is_file() and racine.resolve() in fichier.resolve().parents:
+            fichier.unlink()
+            if fichier.parent != racine and not any(fichier.parent.iterdir()):
+                fichier.parent.rmdir()
 
     # Le harness suit ses kata : majeur si l'un d'eux l'est devenu.
     apres["harness"] = dict(apres.get("harness") or {})

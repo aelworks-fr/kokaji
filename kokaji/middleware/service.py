@@ -852,14 +852,19 @@ def creer_harness(
                 # La page en a besoin pour offrir le bon geste d'ajout : une
                 # étape adoptée est un texte, une étape native une source.
                 "exogene": harness.exogene,
+                "forme": harness.forme,
                 "dernier_scellement": _dernier_scellement(),
             },
+            # RFC-023 D23.8 — la forme agent se lit comme elle s'édite : le
+            # rangement, chaque skill avec son texte, l'orchestrateur et sa source.
+            **_forme_agent(),
             "statuts_champ": list(harness.etat.statuts_champ),
             # Le gabarit et les cibles : ce que la forge lit au-dessus des kata
             # (RFC-010 §4.1). Un harness adopté n'a pas de gabarit.
             "template": None if harness.exogene else _gabarit(),
             "cibles": [
-                {"id": c.id, "etat_structure": c.etat_structure, "en_tete": c.en_tete}
+                {"id": c.id, "etat_structure": c.etat_structure, "en_tete": c.en_tete,
+                 "packaging": c.packaging}
                 for c in harness.cibles
             ],
             "kata": [
@@ -890,6 +895,7 @@ def creer_harness(
                     # Le densho, tel que la forge le lit ; un texte tel quel
                     # pour un kata adopté (RFC-010 D10.2, D10.4).
                     "source": _densho(k),
+                    **({"skills": list(k.skills)} if k.skills else {}),
                 }
                 for k in harness.kata
             ],
@@ -910,6 +916,31 @@ def creer_harness(
                 ],
             },
             "membres": _membres(acl),
+        }
+
+    def _forme_agent() -> dict:
+        if harness.forme != "agent" and not harness.skills:
+            return {}
+
+        def _lu(chemin) -> str:
+            return chemin.read_text(encoding="utf-8") if chemin.is_file() else ""
+
+        orch = harness.orchestrateur
+        return {
+            "skills": {
+                "familles": list(harness.familles),
+                "liste": [
+                    {"id": s.id, "famille": s.famille, "description": s.description, "texte": _lu(s.source)}
+                    for s in harness.skills
+                ],
+            },
+            "orchestrateur": None if orch is None else {
+                "nom": orch.nom,
+                "description": orch.description,
+                "outils": list(orch.outils),
+                "skills": list(orch.skills),
+                "texte": _lu(orch.source),
+            },
         }
 
     def _gabarit() -> dict:

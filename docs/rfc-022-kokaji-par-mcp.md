@@ -128,6 +128,8 @@ Et la trace dit par où le geste est passé : le journal des scellements gagne `
 
 Un agent qui conçoit un harness doit savoir ce qu'est un harness. La surface MCP expose donc, en **ressources** lisibles, le standard tel que le produit le connaît : le HDS (`docs/hds-v0.md`), le vocabulaire d'une proposition (les clés de `Proposition.CLES` et leur forme), et le registre des statuts du harness lu. Ce sont des fichiers du produit, servis tels quels : rien d'une instance, rien d'une pratique.
 
+> **Amendement du 3 décembre 2026 — la forme agent (RFC-023 D23.8, D23.9).** Le vocabulaire d'une proposition gagne `skills` (`familles`, `liste` avec le texte de chaque SKILL.md, `retirer`) et `orchestrateur` (nom, description, outils, skills, `texte`) ; `importe` porte leur provenance sous `skill.<id>` et `orchestrateur`. `harness_lire` rend la forme du harness, le packaging de chaque cible, les skills de chaque kata, et — en forme agent — le rangement, chaque skill avec son texte et l'orchestrateur avec sa source. La ressource du vocabulaire suit d'elle-même, puisqu'elle lit `Proposition.CLES`.
+
 ## 4. La surface
 
 ### 4.1 Le point d'entrée
