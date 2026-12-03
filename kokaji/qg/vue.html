@@ -3393,6 +3393,30 @@ const lignes = (liste) => (liste || []).join("\n");
 const depuisLignes = (texte) => texte.split("\n").map(l => l.trim()).filter(Boolean);
 function retoucheCoupe() { coupeRendue = null; coupeDit = ""; retouche(); }
 
+// RFC-023 lot E — les skills qu'un kata mobilise, en lecture : ils entrent dans
+// sa coupe compilée à la place de {{ skills }}, rangés par famille. Ils se
+// proposent par MCP ou `kokaji paquet importer`, pas depuis cette page.
+function skillsDuKata(k) {
+  const origine = (def.kata || []).find(o => o.id === k.id) || {};
+  const ids = origine.skills || [];
+  if (def.harness.forme !== "agent" && !ids.length) return "";
+  const connus = Object.fromEntries(((def.skills || {}).liste || []).map(s => [s.id, s]));
+  const familles = (def.skills || {}).familles || [];
+  const ranges = [...ids].sort((a, b) =>
+    familles.indexOf((connus[a] || {}).famille) - familles.indexOf((connus[b] || {}).famille));
+  return `
+    <div style="margin-top:20px" id="skills-du-kata">
+      <h3 class="mot" style="font-weight:600;color:var(--color-neutral-800);margin:0 0 6px">Manières de faire mobilisées</h3>
+      ${ranges.length ? `<ul style="margin:0;padding-left:18px">${ranges.map(id => {
+        const s = connus[id] || {};
+        return `<li><span class="tag tag-neutral">${e(s.famille || "?")}</span> <strong>${e(id)}</strong>${s.description ? ` <span class="rien">— ${e(s.description)}</span>` : ""}</li>`;
+      }).join("")}</ul>`
+      : `<p class="rien">Aucun skill : la coupe compilée de ce kata ne porte que sa forme.</p>`}
+      <p class="rien" style="margin-top:6px">Ils entrent dans la coupe à la place de {{ skills }}, rangés par famille ;
+        « voir la coupe » montre la coupe compilée. Ils se proposent par la surface MCP ou <code>kokaji paquet importer</code>.</p>
+    </div>`;
+}
+
 function rendreCoupes(k) {
   const exogene = def.harness.exogene || k.orphelin || k.texte_importe;
   const densho = brouillon.source[k.id] || {};
@@ -3469,7 +3493,7 @@ function rendreCoupes(k) {
     <p class="mot" style="margin:0 0 16px;max-width:76ch">Le seul endroit du produit où l'on écrit longuement :
       pleine largeur, hauteur libre, l'aperçu de la coupe rendue à côté. Les adjonctions — ce que le
       kata hérite, ce qu'il produit — entrent à la forge depuis l'axe Contrats et se lisent dans la coupe.</p>
-    <div class="densho-grille"><div>${gauche}${!exogene && !def.harness.exogene
+    <div class="densho-grille"><div>${gauche}${skillsDuKata(k)}${!exogene && !def.harness.exogene
       ? `<div style="margin-top:10px"><button class="btn-fantome" id="kata-importer">importer un texte comme base de ce kata</button></div>
          ${importOuvert === k.id ? zoneImport(k.id) : ""}` : ""}</div><div>${droite}</div></div>`;
 
