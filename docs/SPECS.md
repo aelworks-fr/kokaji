@@ -19,6 +19,8 @@ Un **harness** est un ensemble cohérent de **kata** — des formes codifiées d
 
 **Au périmètre également :** l'**autorat par un agent** ([RFC-022](docs/rfc-022-kokaji-par-mcp.md)) — un agent qui parle le protocole MCP fait naître un harness, le lit, le conçoit, l'éprouve et le scelle, **au nom d'un compte existant**, par un jeton que la personne lui confie. Ce n'est pas un tiers de plus au périmètre : c'est la même personne, par un autre outil, et **plus étroitement** — la portée d'un jeton délègue moins qu'elle n'a, l'administration y est inexprimable, et la pratique reste hors de cette surface.
 
+**Au périmètre également :** le **harness agent** ([RFC-023](docs/rfc-023-harness-agent.md)) — un harness peut se déclarer de forme `agent` : un orchestrateur tient la méthode, des skills partagés entre kata portent la manière de faire, et la forge livre un paquet pour un hôte d'agent. Kokaji ne connaît aucun hôte : la cible dit où ranger chaque pièce.
+
 **Non-objectifs (v1) :** hébergement pour des tiers *au-delà de ce que le RFC-005 fait entrer* (donc : quotas, facturation, catalogue ou installation de harness par un tiers), données réelles de quelque organisation que ce soit, intégration à des outils d'entreprise, organisations et équipes, harness publics ou découvrables, partage de sujets.
 
 ## 1. Modèle conceptuel et vocabulaire
@@ -73,6 +75,18 @@ harness:
   langue: fr
   domaine: ""                 # le processus couvert, en une phrase — documentaire, jamais interprété par Kokaji
   carte: ""                   # RFC-021 — facultatif : l'adresse http(s) de la carte Omoikane qui modélise le harness ; documentaire, jamais suivie par Kokaji
+  forme: conversation         # RFC-023 — conversation (défaut) | agent ; déclarée, jamais déduite
+
+skills:                       # RFC-023 — facultatif en conversation, exigé en agent
+  familles: []                # le rangement du harness, dans l'ordre d'assemblage — vocabulaire du harness
+  liste: [ { id: "", famille: "", source: skills/<id>/SKILL.md } ]   # standard ouvert Agent Skills
+
+orchestrateur:                # RFC-023 — exigé en forme agent, refusé sinon
+  nom: ""
+  description: ""
+  source: agent/<fichier>.md  # peut porter {{ table_des_kata }}, engendrée par la forge
+  outils: []                  # des capacités (lecture, recherche, execution…), jamais un produit
+  skills: []
 
 kata:                         # les formes, dans l'ordre logique du domaine
   - id: ""                    # slug propre au harness
@@ -89,6 +103,7 @@ kata:                         # les formes, dans l'ordre logique du domaine
     effets: { monde_lecture: [], monde_ecriture: [] }  # RFC-016 — le canal modele est universel (le bloc d'état)
     trempe: { verificateurs: [ { type: executable, check: "", source: "" } ] }  # RFC-016 D16.6 — juge le résultat ; exigé si le kata touche le monde
     capacites: []             # RFC-016 D16.2 — capacités requises du moteur (ex. execution_shell) ; exigé si le kata touche le monde
+    skills: []                # RFC-023 — les skills que ce kata mobilise ; sa coupe les embarque
 
 chaine:                       # topologie pour le QG (nœuds, jalons, arêtes)
   noeuds: [ { id: "", type: "kata | jalon | externe", nom: "" } ]
@@ -101,7 +116,10 @@ cibles:                       # profils de forge — remplace toute cible nommé
   - id: ""                    # ex. "contrainte" / "instrumentee" — au choix du harness
     etat_structure: false     # true = les coupes émettent le bloc d'état
     en_tete: ""               # en-tête injecté (ex. nom + version publique)
-    packaging: "dossier | zip"
+    packaging: "dossier | zip | agent"
+    disposition: { orchestrateur: "", skill: "", coupe: "" }   # RFC-023 — cible agent : où ranger chaque pièce ({harness}, {kata}, {skill})
+    outils: {}                # RFC-023 — cible agent : le nom de chaque capacité chez l'hôte
+    fichiers: [ { source: "", vers: "" } ]   # RFC-023 — fichiers d'hôte, copiés tels quels, jamais exécutés
 
 trempe:
   vocabulaire_interdit: []    # mots bannis des coupes de CE harness
@@ -123,9 +141,10 @@ corpus: corpus/               # les ha capturés et promus (standard §6)
 - R2.2 — Plusieurs harness chargeables côte à côte, isolés (id préfixe tout : modèles virtuels, logs, ha, corpus).
 - R2.3 — Le HDS est versionné indépendamment de Kokaji ; ce fichier en est la **v0.1**.
 - R2.4 — **Le contrat d'un kata (f♯) vit sur le kata, pas sur l'arête** : le couple (`herite`, `produit`), dans le vocabulaire des champs des blocs d'état. La loi qui les relie à la pratique — *l'état final d'un ha livre au moins ce que `produit` promet* — est vérifiée par la trempe (§5) et, en continu, par le middleware (§7). Sous-promettre est permis ; sur-promettre est une non-conformité. L'ordre des statuts est celui de leur déclaration dans `etat.statuts_champ`, du plus fort au plus faible. Voir [RFC-002](docs/rfc-002-check-galoisien.md).
-- R2.8 — **Le routage est mécanique** ([RFC-016](docs/rfc-016-kata-d-action.md) D16.3). Une arête porte une `condition` déclarative sur le bloc d'état émis par le kata amont (`<chemin> <op> <valeur>` joints par `and`/`or` ; `verdict` et `nature` sont des commodités calculées, `resultat` un alias de la racine). Le dojo l'évalue — il ne juge pas. Une condition illisible est refusée au manifeste. À l'exécution : si aucune condition ne tranche, ou si plusieurs le font, la main revient à un **checkpoint humain** — jamais de branche devinée. L'exécution des actions et des vérificateurs se fait derrière une façade que l'instance câble sur son agent CLI ; par défaut elle est **inerte** (n'exécute rien, journalise l'intention), le temps qu'une RFC d'isolement tranche où un agent touche le monde.
+- R2.8 — **Le routage est mécanique** ([RFC-016](docs/rfc-016-kata-d-action.md) D16.3). Une arête porte une `condition` déclarative sur le bloc d'état émis par le kata amont (`<chemin> <op> <valeur>` joints par `and`/`or` ; `verdict` et `nature` sont des commodités calculées, `resultat` un alias de la racine). Le dojo l'évalue — il ne juge pas. *Forme `agent`* ([RFC-023](docs/rfc-023-harness-agent.md) D23.5) : l'orchestrateur choisit librement l'étape, sans garde de Kokaji ; la chaîne y décrit sans conduire, ses conditions et budgets sont transportés dans la table de l'orchestrateur, jamais évalués. Une condition illisible est refusée au manifeste. À l'exécution : si aucune condition ne tranche, ou si plusieurs le font, la main revient à un **checkpoint humain** — jamais de branche devinée. L'exécution des actions et des vérificateurs se fait derrière une façade que l'instance câble sur son agent CLI ; par défaut elle est **inerte** (n'exécute rien, journalise l'intention), le temps qu'une RFC d'isolement tranche où un agent touche le monde.
 - R2.7 — **Une boucle se déclare avec un budget** ([RFC-016](docs/rfc-016-kata-d-action.md) D16.4). La chaîne cesse d'être linéaire : une arête peut refermer un cycle (tests → correction → tests). Toute boucle réelle du graphe des arêtes doit figurer dans `chaine.cycles` avec un `budget` (`passages` et/ou `cout`, au moins l'un) ; une boucle non déclarée, un cycle déclaré qui n'en est pas, ou un budget vide sont refusés par la validation du manifeste. Budget épuisé arme la conduite d'urgence (RFC-003 : état gelé, main rendue) — c'est l'interdit n°3, pas de surprise avalée. L'évaluation du budget à l'exécution suit avec le routage (D16.3).
 - R2.6 — **Toute étape est une action ; la conversation en est un cas** ([RFC-016](docs/rfc-016-kata-d-action.md)). Un kata déclare un triplet — perception (`entrees`, `retours`), intention méta, effets par canal (`modele` universel, `monde_lecture`, `monde_ecriture`). Absent, il vaut l'`echange` : un manifeste d'avant la RFC-016 reste valide et se joue à l'identique. Interdit n°1, tenu par la validation du manifeste : tout effet du monde exige son retour de perception **et** un vérificateur (`trempe.verificateurs`, D16.6) — pas d'action aveugle. Interdit n°2 : un vérificateur déclare la `source` qu'il échantillonne, jamais le rapport du pratiquant. D16.2 : la coupe d'un kata d'action est un **outil prêt à l'usage** — son estampille empaquette capacités, effets et vérificateurs pour l'agent CLI, et un kata qui touche le monde requiert au moins une capacité (le manifeste déclare une capacité, jamais un produit ; l'instance la mappe sur son moteur). L'exécution des vérificateurs, le moteur agentique lui-même et le routage conditionnel suivent au dernier lot de la RFC-016 (D16.3).
+- R2.9 — **Un skill vit une fois** ([RFC-023](docs/rfc-023-harness-agent.md) D23.2-D23.4). Il est déclaré par le harness, cité par les kata qui le mobilisent, rangé dans une famille que le harness déclare (Kokaji n'en connaît aucune). Son fichier suit le standard ouvert Agent Skills, transporté tel quel ; son `name` vaut son id, sa `description` n'est pas vide. Il ne porte pas de contrat : le contrat reste sur le kata (R2.4). La coupe d'un kata embarque les corps de ses skills, rangés par famille ; modifier un skill périme toutes les coupes qui le mobilisent.
 - R2.5 — **Natif ou orphelin dit la source du prompt, pas le contrat.** Un kata est *natif* quand son prompt s'assemble depuis le gabarit et un densho, *orphelin* quand sa source est un texte servi tel quel (`source: …/<id>.md`, RFC-011) ; un harness est *exogène* quand tous ses kata sont orphelins (RFC-008). Un kata orphelin **porte et édite un contrat f♯ comme un natif** — le contrat décrit l'état, pas la forme du prompt ; seule sa réécriture en densho attend (RFC-011 D11.3, amendée par [RFC-015](docs/rfc-015-contrats-des-harness-importes.md)).
 
 ## 3. Le Dojo — passerelle + chat
@@ -149,6 +168,8 @@ corpus: corpus/               # les ha capturés et promus (standard §6)
 - R4.2 — Les cibles `etat_structure: true` reçoivent l'instruction d'émission du bloc d'état aux points d'étape ; les autres n'en portent aucune trace.
 - R4.3 — Chaque coupe est stampée `(harness, kata, version_kata, version_coupe, cible)` ; changelog généré par diff de source.
 - R4.4 — **La coupe se voit avant d'être scellée.** La coupe d'un kata pour une cible se rend en mémoire depuis une définition non scellée — le gabarit, les densho et les contrats tels qu'on les propose — sans rien écrire dans `dist/` ni dans la source ([RFC-010](docs/rfc-010-gabarit-et-densho.md) D10.3). Ce rendu est la forge ordinaire sur une copie : ce qu'on voit est ce qui serait servi.
+
+- R4.5 — **Une cible `agent` livre un paquet** ([RFC-023](docs/rfc-023-harness-agent.md) D23.6-D23.7) : l'orchestrateur, les skills atomiques, une coupe compilée par kata et les fichiers d'hôte, rangés selon la `disposition` de la cible, de façon déterministe. Aucun hôte n'est connu du produit ; un fichier d'hôte est copié, jamais exécuté.
 
 **Juste assez :** le harness d'exemple se régénère intégralement dans ses deux cibles, à l'identique sur deux builds successifs.
 
