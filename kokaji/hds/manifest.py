@@ -15,6 +15,8 @@ import yaml
 
 from ..routage import ConditionInvalide, parser_condition
 from .modele import (
+    FORMES,
+    PIECES_DU_PAQUET,
     RACCOURCIS,
     Arete,
     Budget,
@@ -24,10 +26,13 @@ from .modele import (
     Cycle,
     Effets,
     Etat,
+    FichierHote,
     Harness,
     Kata,
     Noeud,
+    Orchestrateur,
     Perception,
+    Skill,
     Trempe,
     Verificateur,
 )
@@ -36,7 +41,7 @@ SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # RFC-002 §3 — un champ se nomme toujours par le kata qui l'établit.
 CHAMP_QUALIFIE = re.compile(r"^([a-z0-9]+(?:[-_][a-z0-9]+)*)\.([a-z0-9]+(?:[-_][a-z0-9]+)*)$")
 TYPES_NOEUD = frozenset({"kata", "jalon", "externe"})
-PACKAGINGS = frozenset({"dossier", "zip"})
+PACKAGINGS = frozenset({"dossier", "zip", "agent"})
 
 
 @dataclass(frozen=True)
@@ -252,6 +257,13 @@ def _composer(l: _Lecture) -> Harness | None:
 
     carte = _carte(l, entete)
 
+    # RFC-023 — la forme, les skills, l'orchestrateur, et les règles que la
+    # forme `agent` arme. Lus après les kata et les cibles, qu'ils croisent.
+    forme = _forme(l, entete)
+    familles, skills = _skills(l)
+    orchestrateur = _orchestrateur(l)
+    _croiser_forme(l, forme, kata, cibles, skills, orchestrateur)
+
     if l.fautes:
         return None
     return Harness(
@@ -272,6 +284,10 @@ def _composer(l: _Lecture) -> Harness | None:
         exogene=exogene,
         provenance=provenance,
         carte=carte,
+        forme=forme,
+        familles=familles,
+        skills=skills,
+        orchestrateur=orchestrateur,
     )
 
 
@@ -620,6 +636,7 @@ def _kata(
                 effets=triplet[3],
                 verificateurs=(verifs := _verificateurs(l, item, ou)),
                 capacites=(capacites := _capacites(l, item, ou)),
+                skills=_ids(l, item, ou, "skills"),
             )
         )
         # Interdit n°1, seconde moitié (RFC-016 D16.6) : un effet du monde exige
@@ -716,12 +733,16 @@ def _cibles(l: _Lecture) -> tuple[Cible, ...]:
             l.faute(f"{ou}.packaging", f"attendu : {' | '.join(sorted(PACKAGINGS))}")
             packaging = "dossier"
 
+        disposition, outils, fichiers = _paquet(l, item, ou, packaging)
         cibles.append(
             Cible(
                 id=id_cible,
                 etat_structure=etat_structure,
                 en_tete=str(item.get("en_tete") or ""),
                 packaging=packaging,
+                disposition=disposition,
+                outils=outils,
+                fichiers=fichiers,
             )
         )
     return tuple(cibles)
@@ -988,3 +1009,245 @@ def _etat(l: _Lecture) -> Etat:
         l.faute("etat.champs", "attendu : des textes non vides")
         champs = []
     return Etat(**statuts, champs=tuple(str(v) for v in champs))
+
+
+# --- RFC-023 — le harness agent ------------------------------------------------
+
+_MARQUEUR = re.compile(r"\{([^{}]*)\}")
+
+
+def _ids(l: _Lecture, item: dict, ou: str, cle: str) -> tuple[str, ...]:
+    """Une liste d'identifiants (slugs), sans doublon."""
+    trouves: list[str] = []
+    for rang, valeur in enumerate(l.liste(item, ou, cle)):
+        situe = f"{ou}.{cle}[{rang}]"
+        if not isinstance(valeur, str) or not valeur.strip():
+            l.faute(situe, "attendu : un identifiant non vide")
+            continue
+        valeur = l.slug(situe, valeur.strip())
+        if valeur in trouves:
+            l.faute(situe, f"déjà cité : {valeur!r}")
+            continue
+        trouves.append(valeur)
+    return tuple(trouves)
+
+
+def _forme(l: _Lecture, entete: dict) -> str:
+    """`harness.forme` — déclarée, jamais déduite (RFC-023 D23.1)."""
+    if "forme" not in entete:
+        return FORMES[0]
+    forme = entete.get("forme")
+    if forme not in FORMES:
+        l.faute("harness.forme", f"attendu : {' | '.join(FORMES)} — {forme!r}")
+        return FORMES[0]
+    return forme
+
+
+def lire_entete_de_skill(texte: str) -> dict | None:
+    """L'en-tête YAML d'un fichier au standard Agent Skills, ou None.
+
+    L'en-tête est le bloc encadré par deux lignes `---` en tête de fichier. On
+    le lit sans le réécrire : Kokaji transporte le fichier tel quel (D23.2).
+    """
+    if not texte.startswith("---"):
+        return None
+    lignes = texte.split("\n")
+    if lignes[0].strip() != "---":
+        return None
+    for rang in range(1, len(lignes)):
+        if lignes[rang].strip() == "---":
+            try:
+                entete = yaml.safe_load("\n".join(lignes[1:rang]))
+            except yaml.YAMLError:
+                return None
+            return entete if isinstance(entete, dict) else None
+    return None
+
+
+def _skills(l: _Lecture) -> tuple[tuple[str, ...], tuple[Skill, ...]]:
+    """La section `skills` : le rangement, puis chaque skill (RFC-023 D23.2-3)."""
+    bloc = l.bloc("skills", "skills", obligatoire=False)
+    if not bloc:
+        return (), ()
+    for cle in bloc:
+        if cle not in ("familles", "liste"):
+            l.faute(f"skills.{cle}", "clé inconnue (familles, liste)")
+
+    familles = _ids(l, bloc, "skills", "familles")
+    brut = l.liste(bloc, "skills", "liste")
+    if brut and not familles:
+        l.faute("skills.familles", "attendu : le rangement des skills, une famille au moins (D23.3)")
+
+    vus: set[str] = set()
+    skills: list[Skill] = []
+    for rang, item in enumerate(brut):
+        ou = f"skills.liste[{rang}]"
+        if not isinstance(item, dict):
+            l.faute(ou, "attendu : une section (id, famille, source)")
+            continue
+        id_skill = l.slug(f"{ou}.id", l.texte(item, ou, "id"))
+        if id_skill in vus:
+            l.faute(f"{ou}.id", f"id déjà utilisé : {id_skill!r}")
+        vus.add(id_skill)
+        famille = l.texte(item, ou, "famille")
+        if famille and familles and famille not in familles:
+            l.faute(f"{ou}.famille", f"hors du rangement `skills.familles` : {famille!r}")
+        source_brute = l.texte(item, ou, "source")
+        source = l.chemin(f"{ou}.source", source_brute or ".")
+        description = ""
+        if source_brute and source.is_file():
+            entete = lire_entete_de_skill(source.read_text(encoding="utf-8"))
+            if entete is None:
+                l.faute(f"{ou}.source", "attendu : un en-tête YAML entre deux lignes `---` (standard Agent Skills)")
+            else:
+                if str(entete.get("name") or "").strip() != id_skill:
+                    l.faute(f"{ou}.source", f"le `name` de l'en-tête doit valoir l'id déclaré : {entete.get('name')!r} ≠ {id_skill!r}")
+                description = str(entete.get("description") or "").strip()
+                if not description:
+                    l.faute(f"{ou}.source", "la `description` de l'en-tête est vide — c'est par elle que l'hôte charge le skill")
+        skills.append(Skill(id=id_skill, famille=famille, source=source, description=description))
+    return familles, tuple(skills)
+
+
+def _orchestrateur(l: _Lecture) -> Orchestrateur | None:
+    """La section `orchestrateur` (RFC-023 D23.5)."""
+    bloc = l.bloc("orchestrateur", "orchestrateur", obligatoire=False)
+    if not bloc:
+        return None
+    return Orchestrateur(
+        nom=l.texte(bloc, "orchestrateur", "nom"),
+        description=l.texte(bloc, "orchestrateur", "description"),
+        source=l.chemin("orchestrateur.source", l.texte(bloc, "orchestrateur", "source") or "."),
+        outils=_ids(l, bloc, "orchestrateur", "outils"),
+        skills=_ids(l, bloc, "orchestrateur", "skills"),
+    )
+
+
+def _chemin_de_paquet(l: _Lecture, ou: str, valeur, marqueurs: tuple[str, ...]) -> str:
+    """Un chemin dans le paquet : relatif, sans évasion, aux seuls marqueurs admis."""
+    if not isinstance(valeur, str) or not valeur.strip():
+        l.faute(ou, "attendu : un chemin relatif non vide")
+        return ""
+    chemin = valeur.strip()
+    if chemin.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", chemin):
+        l.faute(ou, f"chemin absolu refusé : {chemin!r}")
+        return ""
+    if any(partie in ("..", "") for partie in chemin.replace("\\", "/").split("/")):
+        l.faute(ou, f"le chemin sort du paquet ou contient un segment vide : {chemin!r}")
+        return ""
+    for marqueur in _MARQUEUR.findall(chemin):
+        if marqueur not in marqueurs:
+            l.faute(ou, f"marqueur inconnu ici : {{{marqueur}}} (admis : {', '.join('{' + m + '}' for m in marqueurs) or 'aucun'})")
+            return ""
+    return chemin
+
+
+def _paquet(
+    l: _Lecture, item: dict, ou: str, packaging: str
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...], tuple[FichierHote, ...]]:
+    """La disposition, les outils et les fichiers d'une cible `agent` (D23.6-7)."""
+    cles = ("disposition", "outils", "fichiers")
+    if packaging != "agent":
+        for cle in cles:
+            if cle in item:
+                l.faute(f"{ou}.{cle}", "réservé à une cible `packaging: agent`")
+        return (), (), ()
+
+    brut = item.get("disposition")
+    disposition: list[tuple[str, str]] = []
+    if not isinstance(brut, dict):
+        l.faute(f"{ou}.disposition", f"attendu : une section ({', '.join(PIECES_DU_PAQUET)})")
+        brut = {}
+    for cle in brut:
+        if cle not in PIECES_DU_PAQUET:
+            l.faute(f"{ou}.disposition.{cle}", f"pièce inconnue (attendu : {', '.join(PIECES_DU_PAQUET)})")
+    exiges = {"orchestrateur": (), "skill": ("skill",), "coupe": ("kata",)}
+    for piece in PIECES_DU_PAQUET:
+        situe = f"{ou}.disposition.{piece}"
+        if piece not in brut:
+            l.faute(situe, "pièce absente")
+            continue
+        admis = ("harness",) + exiges[piece]
+        chemin = _chemin_de_paquet(l, situe, brut[piece], admis)
+        for requis in exiges[piece]:
+            if chemin and f"{{{requis}}}" not in chemin:
+                l.faute(situe, f"le chemin doit porter {{{requis}}} — sinon toutes ces pièces tomberaient au même endroit")
+                chemin = ""
+        if chemin:
+            disposition.append((piece, chemin))
+
+    outils: list[tuple[str, str]] = []
+    brut_outils = item.get("outils") or {}
+    if not isinstance(brut_outils, dict):
+        l.faute(f"{ou}.outils", "attendu : une section <capacité>: <nom chez l'hôte>")
+        brut_outils = {}
+    for capacite, nom in brut_outils.items():
+        if not isinstance(nom, str) or not nom.strip():
+            l.faute(f"{ou}.outils.{capacite}", "attendu : le nom de l'outil chez l'hôte")
+            continue
+        outils.append((str(capacite), nom.strip()))
+
+    fichiers: list[FichierHote] = []
+    for rang, f in enumerate(l.liste(item, ou, "fichiers")):
+        situe = f"{ou}.fichiers[{rang}]"
+        if not isinstance(f, dict):
+            l.faute(situe, "attendu : une section (source, vers)")
+            continue
+        source = l.chemin(f"{situe}.source", l.texte(f, situe, "source") or ".")
+        vers = _chemin_de_paquet(l, f"{situe}.vers", f.get("vers"), ())
+        if vers:
+            fichiers.append(FichierHote(source=source, vers=vers))
+
+    # Deux pièces au même chemin s'écraseraient sans bruit : on le refuse ici,
+    # sur ce qui se compare sans forger (les fichiers d'hôte et l'orchestrateur
+    # sont des chemins fixes ; les motifs se comparent tels quels).
+    vus: dict[str, str] = {}
+    for nom, chemin in [(f"disposition.{p}", c) for p, c in disposition] + [
+        (f"fichiers[{r}]", f.vers) for r, f in enumerate(fichiers)
+    ]:
+        if chemin in vus:
+            l.faute(f"{ou}.{nom}", f"même chemin que {vus[chemin]} : {chemin!r}")
+        vus.setdefault(chemin, nom)
+
+    return tuple(disposition), tuple(outils), tuple(fichiers)
+
+
+def _croiser_forme(
+    l: _Lecture,
+    forme: str,
+    kata: tuple[Kata, ...],
+    cibles: tuple[Cible, ...],
+    skills: tuple[Skill, ...],
+    orchestrateur: Orchestrateur | None,
+) -> None:
+    """Les règles que la forme arme, et les références aux skills (D23.1-2, D23.5-6)."""
+    connus = {s.id for s in skills}
+    for rang, k in enumerate(kata):
+        for id_skill in k.skills:
+            if id_skill not in connus:
+                l.faute(f"kata[{rang}].skills", f"skill non déclaré : {id_skill!r}")
+    if orchestrateur:
+        for id_skill in orchestrateur.skills:
+            if id_skill not in connus:
+                l.faute("orchestrateur.skills", f"skill non déclaré : {id_skill!r}")
+
+    paquets = [(r, c) for r, c in enumerate(cibles) if c.packaging == "agent"]
+    if forme != "agent":
+        # Rien ne bascule de forme sans qu'on l'ait dit (D23.1).
+        if orchestrateur:
+            l.faute("orchestrateur", "réservé à un harness `forme: agent` — la forme se déclare")
+        for rang, _ in paquets:
+            l.faute(f"cibles[{rang}].packaging", "`agent` est réservé à un harness `forme: agent`")
+        return
+
+    if orchestrateur is None:
+        l.faute("orchestrateur", "section absente — un harness `agent` a un orchestrateur")
+    if not skills:
+        l.faute("skills", "un harness `agent` déclare au moins un skill")
+    if not paquets:
+        l.faute("cibles", "un harness `agent` déclare au moins une cible `packaging: agent`")
+    if orchestrateur:
+        for rang, cible in paquets:
+            for outil in orchestrateur.outils:
+                if not cible.outil_de(outil):
+                    l.faute(f"cibles[{rang}].outils", f"l'outil {outil!r} de l'orchestrateur n'a pas de nom chez cet hôte")

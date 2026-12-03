@@ -1,0 +1,129 @@
+# Atelier, forme agent — la variante de démonstration de la RFC-023.
+# Même domaine fictif que l'Atelier, mêmes kata et mêmes contrats : seule la
+# forme change. Un orchestrateur tient la méthode, et quelques skills partagés
+# entre les kata portent la manière de faire. Tout est écrit pour ce projet.
+
+harness:
+  id: atelier-agent
+  nom: Atelier — forme agent
+  version: 0.1.0
+  langue: fr
+  domaine: >-
+    Accompagner un porteur de projet personnel de l'idée initiale
+    jusqu'à une feuille de route découpée en étapes réalisables.
+  forme: agent
+
+# Le rangement appartient au harness (RFC-023 D23.3) : Kokaji n'en connaît
+# aucun, et l'ordre de cette liste est l'ordre d'assemblage dans les coupes.
+skills:
+  familles: [disposition, posture, operation]
+  liste:
+    - { id: faits-et-hypotheses,    famille: disposition, source: skills/faits-et-hypotheses/SKILL.md }
+    - { id: une-question-a-la-fois, famille: posture,     source: skills/une-question-a-la-fois/SKILL.md }
+    - { id: reformuler-le-besoin,   famille: operation,   source: skills/reformuler-le-besoin/SKILL.md }
+    - { id: reprendre-l-etat,       famille: operation,   source: skills/reprendre-l-etat/SKILL.md }
+
+orchestrateur:
+  nom: Orchestrateur de l'Atelier
+  description: >-
+    Accompagne un porteur de projet personnel de l'idée à la feuille de route :
+    reprend l'état, choisit l'étape, vérifie le relais.
+  source: agent/orchestrateur.md
+  outils: [lecture, recherche]
+  skills: [reprendre-l-etat]
+
+kata:
+  - id: idee
+    nom: Clarifier l'idée
+    source: kata/idee.yaml
+    livrable: Idée
+    amont: []
+    herite: []
+    produit:
+      - idee.besoin: fait_etabli
+      - idee.beneficiaire: fait_etabli
+      - idee.valeur_visee: hypothese
+      - idee.existant: hypothese
+    skills: [faits-et-hypotheses, une-question-a-la-fois, reformuler-le-besoin]
+
+  - id: cadrage
+    nom: Cadrer le projet
+    source: kata/cadrage.yaml
+    livrable: Projet cadré
+    amont: [idee]
+    herite:
+      - idee.besoin: fait_etabli
+      - idee.beneficiaire: fait_etabli
+      - idee.valeur_visee
+      - idee.existant
+    produit:
+      - cadrage.hypotheses_de_valeur: hypothese
+      - cadrage.premier_increment: fait_etabli
+      - cadrage.criteres_de_reussite: fait_etabli
+    emet_options: true
+    skills: [faits-et-hypotheses, une-question-a-la-fois]
+
+  - id: decoupage
+    nom: Découper le premier incrément
+    source: kata/decoupage.yaml
+    livrable: Feuille de route
+    amont: [cadrage]
+    herite:
+      - cadrage.premier_increment: fait_etabli
+      - cadrage.hypotheses_de_valeur
+      - cadrage.criteres_de_reussite
+    produit:
+      - decoupage.etapes: fait_etabli
+    emet_options: true
+    skills: [faits-et-hypotheses, une-question-a-la-fois]
+
+# En forme agent, la chaîne décrit, elle ne conduit pas (RFC-023 D23.5) :
+# l'orchestrateur choisit librement, et la table qu'il lit en est engendrée.
+chaine:
+  noeuds:
+    - { id: idee, type: kata, nom: Idée }
+    - { id: cadrage, type: kata, nom: Projet cadré }
+    - { id: decoupage, type: kata, nom: Feuille de route }
+    - { id: mise-en-oeuvre, type: externe, nom: Mise en œuvre }
+  aretes:
+    - { de: idee, vers: cadrage, label: l'idée tient debout }
+    - { de: cadrage, vers: decoupage, label: le premier incrément est choisi }
+    - { de: decoupage, vers: mise-en-oeuvre, label: les étapes sont testables }
+
+template: template.md
+
+cibles:
+  # Le paquet pour un hôte d'agent : Kokaji ne connaît aucun hôte, c'est la
+  # cible qui dit où ranger chaque pièce et comment l'hôte nomme chaque outil.
+  - id: paquet
+    etat_structure: false
+    en_tete: Atelier
+    packaging: agent
+    disposition:
+      orchestrateur: agents/{harness}.agent.md
+      skill: skills/{skill}/SKILL.md
+      coupe: skills/{harness}-kata/compile/{kata}.md
+    outils: { lecture: read, recherche: search }
+    fichiers: []
+
+  # Les mêmes kata compilés, servis au dojo comme des kata ordinaires
+  # (RFC-023 D23.8).
+  - id: sobre
+    etat_structure: false
+    en_tete: Atelier
+    packaging: dossier
+
+trempe:
+  vocabulaire_interdit:
+    - coach
+    - meilleure pratique
+    - clé en main
+  registre: registre.yaml
+  checks_session: []
+
+etat:
+  statuts_champ: [fait_etabli, hypothese, en_chantier, en_pause, non_requis]
+  statuts_hypothese: [en_cours, validee, infirmee, en_pause]
+
+personas: personas/
+corpus: corpus/

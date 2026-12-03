@@ -54,7 +54,8 @@ while IFS= read -r f; do
   case "$f" in
     harness.yaml|*/harness.yaml)
       # La semence (kokaji/semence/) est le gabarit d'un harness neuf : du produit.
-      case "$f" in atelier/harness.yaml|kokaji/semence/harness.yaml) ;;
+      # RFC-023 : la variante agent de l'Atelier est la même démonstration.
+      case "$f" in atelier/harness.yaml|atelier/agent/harness.yaml|kokaji/semence/harness.yaml) ;;
         *) refuser "contenu : harness hors atelier/ — $f" ;; esac ;;
   esac
   case "$f" in
