@@ -522,6 +522,7 @@ def creer_harness(
         source_texte: str = Body(default="", embed=True),
         version_kata: str = Body(default="", embed=True),
         decoupage_corrige: bool = Body(default=False, embed=True),
+        point_d_entree: str = Body(default="", embed=True),
         corpus: str | None = Body(default=None, embed=True),
         qui_role: tuple = Depends(membre),
     ) -> dict:
@@ -537,7 +538,7 @@ def creer_harness(
         declaration = Declaration(
             kata=kata, kin=kin, moteur_origine=moteur_origine, date_origine=date_origine,
             source_texte=source_texte, version_kata_supposee=version_kata,
-            decoupage_corrige=decoupage_corrige,
+            decoupage_corrige=decoupage_corrige, point_d_entree=point_d_entree,
         )
         try:
             fait = rapporter(

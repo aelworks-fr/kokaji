@@ -50,6 +50,10 @@ dist/coupes/<harness>/<cible>/
 - **Le dossier de la cible est reconstruit** à chaque forge : une pièce retirée
   de la source ne survit pas dans le paquet.
 - L'orchestrateur est trempé comme une coupe : son texte est servi.
+- **Le paquet ne se sert pas au dojo** (D23.8) : la passerelle le reconnaît à
+  `.kokaji/estampilles.json` et refuse `<harness>/<kata>@<paquet>`. Pour jouer
+  un kata compilé, le harness déclare aussi une cible à plat (`dossier`) : ses
+  coupes sont les mêmes, servies comme `<harness>/<kata>`.
 
 ## Le déterminisme
 

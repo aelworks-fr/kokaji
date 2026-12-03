@@ -8,6 +8,10 @@ Arborescence attendue sous KOKAJI_COUPES_DIR :
 
     <harness>/<cible>/<kata>.md      la coupe injectée comme prompt système
     <harness>/<cible>/<kata>.json    l'estampille posée par la forge (R4.3)
+
+Le paquet d'un harness agent (RFC-023 D23.8) vit à côté, dans sa propre cible :
+il se reconnaît à `.kokaji/estampilles.json` et ne se sert jamais — c'est un
+livrable pour un hôte, pas une incarnation de kata.
 """
 
 from __future__ import annotations
@@ -36,6 +40,11 @@ class CoupeIntrouvable(Exception):
     """Aucune coupe ne correspond au modèle virtuel demandé."""
 
 
+def est_un_paquet(dossier: Path) -> bool:
+    """Une cible `packaging: agent` : la forge y pose ses estampilles à part."""
+    return (dossier / ".kokaji" / "estampilles.json").is_file()
+
+
 class CoupeInjector(CustomLogger):
     """Remplace le prompt système par la coupe et estampille la session."""
 
@@ -61,7 +70,9 @@ class CoupeInjector(CustomLogger):
             # ferait converser sur une coupe que personne n'a désignée.
             if not (COUPES_DIR / harness / cible).is_dir():
                 forgees = sorted(
-                    d.name for d in (COUPES_DIR / harness).iterdir() if d.is_dir()
+                    d.name
+                    for d in (COUPES_DIR / harness).iterdir()
+                    if d.is_dir() and not est_un_paquet(d)
                 ) if (COUPES_DIR / harness).is_dir() else []
                 if len(forgees) == 1:
                     cible = forgees[0]
@@ -71,6 +82,11 @@ class CoupeInjector(CustomLogger):
                         f"{harness}, et plusieurs au choix — précise "
                         + " ou ".join(f"@{f}" for f in forgees)
                     )
+        if est_un_paquet(COUPES_DIR / harness / cible):
+            raise CoupeIntrouvable(
+                f"'{modele}' : '{cible}' est un paquet pour un hôte d'agent, il ne se sert"
+                " pas au dojo — joue le kata dans une cible à plat (RFC-023 D23.8)"
+            )
         chemin = COUPES_DIR / harness / cible / f"{kata}.md"
         if not chemin.is_file():
             raise CoupeIntrouvable(f"coupe absente : {chemin}")

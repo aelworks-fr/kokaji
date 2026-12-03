@@ -61,7 +61,13 @@ def modeles_virtuels(harness: Harness, cibles: bool = True) -> tuple[str, ...]:
     for kata in harness.kata:
         noms.append(harness.espace(kata.id))
         if cibles:
-            noms.extend(f"{harness.espace(kata.id)}@{cible.id}" for cible in harness.cibles)
+            # Un paquet (RFC-023 D23.8) ne se sert pas au dojo : seules les
+            # cibles à plat incarnent un kata derrière un modèle virtuel.
+            noms.extend(
+                f"{harness.espace(kata.id)}@{cible.id}"
+                for cible in harness.cibles
+                if cible.packaging != "agent"
+            )
     return tuple(noms)
 
 

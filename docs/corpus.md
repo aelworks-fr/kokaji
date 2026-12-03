@@ -59,7 +59,7 @@ un ha de l'un à l'autre, dans les deux sens.
 | `harness`, `kata`, `version_kata`, `version_coupe`, `cible`, `moteur`, `date` | l'identité de ha, reprise du journal du Dojo |
 | `source` | `reel` \| `scenario` \| `simule` — d'où vient la matière |
 | `provenance` | `observe` \| `rapporte` — d'où vient le déroulé : joué au dojo, ou ailleurs (RFC-020). **Indélébile.** |
-| `declaration` | ce qu'une personne affirme d'un ha rapporté : kata, kin, moteur et date d'origine, source du texte, découpage corrigé |
+| `declaration` | ce qu'une personne affirme d'un ha rapporté : kata, kin, moteur et date d'origine, source du texte, découpage corrigé ; pour un harness agent, `point_d_entree` facultatif — `orchestrateur` ou un kata (RFC-023 D23.8) |
 | `statut` | `brut` \| `anonymise` \| `annote` — où en est le cycle de vie |
 | `completude` | `A` \| `B` \| `C` — voir ci-dessous |
 | `design_exerce` | les variables de design mises à l'épreuve — **noms du registre du harness** |
