@@ -234,19 +234,24 @@ def _contrebande(harness: Harness, registre: dict) -> list[Anomalie]:
     anomalies = []
 
     for kata in harness.kata:
-        if kata.orphelin:
-            continue
         autorises = {champ_nu(r) for r in kata.herite} | {champ_nu(r) for r, _ in kata.produit}
-        texte = kata.source.read_text(encoding="utf-8")
-        for champ in sorted(connus - autorises):
-            if re.search(rf"\b{re.escape(champ)}\b", texte):
-                anomalies.append(
-                    Anomalie(
-                        "contrebande",
-                        f"kata.{kata.id}",
-                        f"{kata.source.name} cite {champ!r}, hors de son contrat",
+        # RFC-023 sabotage 10 — un skill parle dans la coupe de chaque kata qui
+        # le mobilise : il ne peut citer que ce que ce kata hérite ou produit.
+        textes = [] if kata.orphelin else [(kata.source.name, kata.source.read_text(encoding="utf-8"))]
+        for id_skill in kata.skills:
+            skill = harness.skill_par_id(id_skill)
+            if skill is not None:
+                textes.append((f"le skill {skill.id}", skill.source.read_text(encoding="utf-8")))
+        for nom, texte in textes:
+            for champ in sorted(connus - autorises):
+                if re.search(rf"\b{re.escape(champ)}\b", texte):
+                    anomalies.append(
+                        Anomalie(
+                            "contrebande",
+                            f"kata.{kata.id}",
+                            f"{nom} cite {champ!r}, hors de son contrat",
+                        )
                     )
-                )
     return anomalies
 
 
