@@ -179,3 +179,23 @@ jeton d'agent accepté sur la page, le QG ou le relais du chat ; un jeton sans
 échéance, ou qu'aucune révocation n'atteint ; une portée inconnue traitée
 comme permissive ; un geste d'administration atteignable par jeton ; un
 scellement par agent indiscernable, au journal, d'un scellement fait à la main.
+
+## #14 — Un fragment partagé périme tout ce qui le mobilise
+
+*Versée par la [RFC-023](rfc-023-harness-agent.md), décembre 2026.*
+
+Un skill vit une fois et sert plusieurs kata : c'est sa raison d'être, et c'est
+son piège. Corriger une phrase d'un skill change la coupe de chacun des kata qui
+le mobilisent, alors que leur densho n'a pas bougé. Lu kata par kata, rien n'a
+changé ; servi, tout a changé.
+
+**Ce qu'on oppose** : l'estampille d'une coupe porte l'empreinte de chaque skill
+qu'elle embarque, et le relevé de forge dit, coupe par coupe, quel skill l'a
+périmée. Le skill ne porte pas de contrat : ce que l'étape garantit reste écrit
+sur le kata, et un skill qui citerait un champ hors de l'héritage du kata est
+de la contrebande comme une autre.
+
+**Ce qui trahirait la vigilance** : une coupe modifiée que le relevé attribue à
+« aucun changement de source » ; un skill recopié dans plusieurs kata pour
+« pouvoir le faire évoluer séparément » ; un harness `agent` dont la table de
+l'orchestrateur est tenue à la main.

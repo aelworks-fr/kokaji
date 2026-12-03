@@ -3,11 +3,17 @@
 Le contrat entre Kokaji et un harness. Kokaji n'interprète que ce standard : il
 ne sait rien du domaine qu'un harness couvre (SPECS §0).
 
-Le HDS est versionné indépendamment de Kokaji. Ce document décrit la **v0.2**.
+Le HDS est versionné indépendamment de Kokaji. Ce document décrit la **v0.3**.
 
 Changements depuis la v0 : `heritage` est renommé `herite` et ses champs sont
 qualifiés ; `produit` est ajouté ; la clé `champs` de la source d'un kata
 disparaît au profit de `produit` ([RFC-002](rfc-002-check-galoisien.md) §3).
+
+Changements de la v0.3 ([RFC-023](rfc-023-harness-agent.md)) : la clé
+`harness.forme`, les sections `skills` et `orchestrateur`, `kata[].skills`, et
+la cible `packaging: agent` avec sa `disposition`, ses `outils` et ses
+`fichiers`. Un manifeste v0.2 reste valide sans une retouche : il est de forme
+`conversation`.
 
 ## Le dossier
 
@@ -39,6 +45,7 @@ Sept sections, toutes obligatoires sauf `etat`.
 | `nom`, `version` | texte libre ; la version appartient au harness, pas à Kokaji |
 | `langue` | code de langue ; `fr` par défaut |
 | `domaine` | le processus couvert, en une phrase. **Documentaire** : transporté tel quel, jamais interprété. |
+| `forme` | *facultatif* — `conversation` (défaut) ou `agent` ([RFC-023](rfc-023-harness-agent.md) D23.1). **Déclarée, jamais déduite** : `agent` arme ses propres règles (un orchestrateur, au moins un skill, au moins une cible `agent`), et un harness `conversation` qui déclare un orchestrateur ou une cible `agent` est refusé. |
 | `carte` | *facultatif* — l'adresse de la carte Omoikane qui modélise le harness ([RFC-021](rfc-021-carte-du-harness.md)). Un texte qui commence par `http://` ou `https://` ; tout autre schéma est refusé. **Documentaire** : Kokaji la montre dans le flanc du harness courant, il ne la suit jamais. |
 
 ### `kata` — les formes
@@ -100,6 +107,45 @@ l'exécution des vérificateurs viennent aux lots suivants de la RFC-016) :
   mappe sur son agent CLI, qui reste interchangeable. La forge empaquette alors
   capacités, effets et vérificateurs dans l'estampille de la coupe — un outil
   prêt à l'usage.
+
+### `skills` — la manière de faire, partagée (RFC-023)
+
+Facultative en forme `conversation`, exigée en forme `agent`.
+
+```yaml
+skills:
+  familles: [disposition, posture, operation]   # le rangement, dans l'ordre d'assemblage
+  liste:
+    - { id: une-question-a-la-fois, famille: posture, source: skills/une-question-a-la-fois/SKILL.md }
+```
+
+- `familles` : le rangement du harness. Kokaji n'en connaît aucune ; l'ordre de
+  la liste est l'ordre dans lequel la forge assemble les skills d'une coupe.
+  Exigée dès qu'un skill est déclaré.
+- `liste` : chaque skill a un `id` (slug, unique), une `famille` du rangement,
+  une `source` dans le dossier du harness.
+- La source suit le **standard ouvert Agent Skills** : un en-tête YAML entre
+  deux lignes `---`, puis un corps Markdown. Son `name` vaut l'`id` déclaré, sa
+  `description` n'est pas vide. Kokaji transporte le fichier tel quel.
+- Un kata cite ses skills par `kata[].skills` ; toute référence doit désigner un
+  skill déclaré. Un skill ne porte pas de contrat.
+
+### `orchestrateur` — l'agent qui tient la méthode (RFC-023)
+
+Exigé en forme `agent`, refusé sinon.
+
+```yaml
+orchestrateur:
+  nom: Orchestrateur de l'Atelier
+  description: "…"
+  source: agent/orchestrateur.md    # peut porter {{ table_des_kata }}
+  outils: [lecture, recherche]
+  skills: [reprendre-l-etat]
+```
+
+L'orchestrateur choisit librement l'étape : Kokaji n'oppose aucune garde à ses
+transitions (D23.5). Ses `outils` sont des capacités, jamais un produit ; chaque
+cible `agent` doit leur donner un nom chez son hôte.
 
 ### `chaine` — la topologie
 
@@ -200,7 +246,13 @@ Une liste non vide. Chaque cible produit son propre jeu de coupes.
 | `id` | slug, unique |
 | `etat_structure` | booléen. `true` : les coupes émettent le bloc d'état aux points d'étape. `false` : elles n'en portent **aucune trace**. |
 | `en_tete` | l'en-tête injecté |
-| `packaging` | `dossier` ou `zip` |
+| `packaging` | `dossier`, `zip` ou `agent` (RFC-023, forme `agent` seulement) |
+| `disposition` | cible `agent` : où ranger `orchestrateur`, `skill` et `coupe` dans le paquet. Chemins relatifs, qui ne sortent pas du paquet ; marqueurs admis `{harness}`, plus `{skill}` (exigé) pour un skill et `{kata}` (exigé) pour une coupe. Deux pièces au même chemin sont refusées. |
+| `outils` | cible `agent` : `<capacité>: <nom chez l'hôte>`, pour chaque outil de l'orchestrateur |
+| `fichiers` | cible `agent` : des fichiers d'hôte (`source` dans le harness, `vers` dans le paquet), **copiés tels quels, jamais exécutés** |
+
+Les clés `disposition`, `outils` et `fichiers` sont refusées sur une cible qui
+n'est pas `agent`.
 
 Les cibles sont nommées par le harness. Kokaji n'en connaît aucune d'avance.
 

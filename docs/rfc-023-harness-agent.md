@@ -1,6 +1,6 @@
 # RFC-023 — Le harness agent : un orchestrateur, des skills, des outils
 
-**Statut :** proposée — décisions validées une à une par le propriétaire du produit (3 décembre 2026), en attente de relecture du texte
+**Statut :** scellée (décisions validées une à une par le propriétaire du produit, texte relu le 3 décembre 2026) — **en cours d'application** (§10)
 **Dépend de :** HDS v0.2 (SPECS §2) ; RFC-002 (le contrat f♯) ; RFC-010 (gabarit, densho, coupe visible) ; RFC-011 (importer un texte, la provenance) ; RFC-016 (le kata d'action, la capacité jamais un produit) ; RFC-018 (l'agent qui raisonne, non construite) ; RFC-020 (la pratique rapportée) ; RFC-022 (la proposition par MCP)
 **Prépare :** RFC-024 (le scénario de test), qui jouera aussi des harness de cette forme
 
@@ -460,8 +460,8 @@ Chaque lot porte ses sabotages, et chaque vérificateur est vu refuser.
 
 | Lot | État |
 |---|---|
-| 0 — les documents | à faire |
-| A — le manifest | à faire |
+| 0 — les documents | appliqué (3 décembre 2026) — SPECS §0, §2 (manifest, R2.8 précisé, R2.9), §4 (R4.5) ; `docs/hds-v0.md` en v0.3 ; carnet #14. `docs/forge.md`, RFC-020 et RFC-022 suivront avec les lots B à D, qui changent ce qu'ils décrivent |
+| A — le manifest | appliqué (3 décembre 2026) — `Harness.forme`, `skills`, `familles`, `orchestrateur` ; `Kata.skills` ; `Cible.disposition`, `outils`, `fichiers` ; validation dans `kokaji/hds/manifest.py` ; la variante `atelier/agent/` (trois kata, quatre skills, un orchestrateur, deux cibles) ; `trempe/check.sh` l'admet. Critères 1 et 3 ; sabotages 1 à 5 et 8 en tests (`tests/test_harness_agent.py`), vus refuser en retirant tour à tour la garde de forme, la référence de skill, le rangement, l'évasion de chemin, le nom de l'en-tête. Le signalement d'un skill que personne ne cite attend la trempe statique du lot B |
 | B — la forge | à faire |
 | C — le dojo et le corpus | à faire |
 | D — la conception et le MCP | à faire |

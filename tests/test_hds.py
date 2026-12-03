@@ -225,7 +225,7 @@ class ManifestRefuse(Bac):
 
     def test_packaging_hors_du_standard(self):
         manifest = MINIMAL.replace("packaging: dossier", "packaging: tarball")
-        self.assertIn("cibles[0].packaging : attendu : dossier | zip", self.fautes(manifest))
+        self.assertIn("cibles[0].packaging : attendu : agent | dossier | zip", self.fautes(manifest))
 
     def test_cibles_vides(self):
         manifest = MINIMAL.replace(

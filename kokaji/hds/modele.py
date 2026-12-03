@@ -11,6 +11,9 @@ from pathlib import Path
 
 VERSION_HDS = "0"
 
+# RFC-023 D23.1 — les formes d'un harness. Absente, la forme vaut la première.
+FORMES = ("conversation", "agent")
+
 
 # RFC-016 §2 — le triplet. Un kata est une étape qui agit : il perçoit, il porte
 # une intention méta, il produit des effets. Deux systèmes, trois canaux.
@@ -123,11 +126,33 @@ class Kata:
     # `execution_shell`). Le manifeste déclare une **capacité**, jamais un
     # produit : l'instance la mappe sur son agent CLI, qui reste interchangeable.
     capacites: tuple[str, ...] = ()
+    # RFC-023 D23.2 — les skills que ce kata mobilise, par leur id. Le skill
+    # vit une fois, dans le harness ; le kata ne fait que le citer.
+    skills: tuple[str, ...] = ()
 
     @property
     def agit_sur_le_monde(self) -> bool:
         """Ce kata dépasse-t-il l'échange — touche-t-il le monde ? (RFC-016)"""
         return self.effets.touche_le_monde
+
+
+@dataclass(frozen=True)
+class FichierHote:
+    """Un fichier propre à l'hôte d'un paquet d'agent (RFC-023 D23.7).
+
+    Hook, script, manifeste de paquet : du code ou de la configuration d'un
+    hôte que Kokaji ne connaît pas. Il est **copié tel quel**, jamais exécuté,
+    jamais interprété — un harness se charge comme une donnée.
+    """
+
+    source: Path
+    vers: str
+
+
+# RFC-023 D23.6 — les pièces qu'une cible `agent` range dans son paquet, et les
+# seuls marqueurs qu'un chemin de disposition peut porter.
+PIECES_DU_PAQUET = ("orchestrateur", "skill", "coupe")
+MARQUEURS_DE_DISPOSITION = ("harness", "kata", "skill")
 
 
 @dataclass(frozen=True)
@@ -138,6 +163,51 @@ class Cible:
     etat_structure: bool
     en_tete: str
     packaging: str
+    # RFC-023 D23.6 — pour `packaging: agent` seulement : où ranger chaque
+    # pièce dans le paquet, comment l'hôte nomme chaque outil, et les fichiers
+    # d'hôte à copier. Kokaji ne connaît aucun hôte : c'est la cible qui dit.
+    disposition: tuple[tuple[str, str], ...] = ()
+    outils: tuple[tuple[str, str], ...] = ()
+    fichiers: tuple[FichierHote, ...] = ()
+
+    def chemin_de(self, piece: str) -> str:
+        return dict(self.disposition).get(piece, "")
+
+    def outil_de(self, capacite: str) -> str:
+        return dict(self.outils).get(capacite, "")
+
+
+@dataclass(frozen=True)
+class Skill:
+    """Un fragment de savoir-faire partagé entre kata (RFC-023 D23.2).
+
+    Son fichier suit le standard ouvert Agent Skills : un en-tête YAML (`name`,
+    `description`…) puis un corps Markdown. Kokaji le transporte tel quel. Un
+    skill ne porte pas de contrat : il dit une manière de faire, et le contrat
+    reste sur le kata (R2.4). Sa famille appartient au rangement du harness
+    (D23.3) — Kokaji n'en connaît aucune.
+    """
+
+    id: str
+    famille: str
+    source: Path
+    description: str
+
+
+@dataclass(frozen=True)
+class Orchestrateur:
+    """L'agent qui tient la méthode d'un harness `agent` (RFC-023 D23.5).
+
+    Il choisit librement l'étape : Kokaji n'oppose aucune garde à ses
+    transitions. Ses `outils` sont des capacités, jamais un produit — chaque
+    cible `agent` les traduit dans le vocabulaire de son hôte.
+    """
+
+    nom: str
+    description: str
+    source: Path
+    outils: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -290,6 +360,18 @@ class Harness:
     # RFC-021 D21.1 — l'adresse de la carte Omoikane qui modélise le harness.
     # Documentaire comme `domaine` : montrée, jamais suivie. Vide sans carte.
     carte: str = ""
+    # RFC-023 D23.1 — la forme du harness, déclarée : `conversation` (défaut,
+    # tout manifeste d'avant la RFC) ou `agent`, qui arme ses propres règles.
+    forme: str = "conversation"
+    # RFC-023 D23.2-3 — les skills du harness et leur rangement, dans l'ordre
+    # d'assemblage. Le rangement est un vocabulaire du harness.
+    familles: tuple[str, ...] = ()
+    skills: tuple[Skill, ...] = ()
+    # RFC-023 D23.5 — l'orchestrateur d'un harness `agent`, absent sinon.
+    orchestrateur: Orchestrateur | None = None
+
+    def skill_par_id(self, id_skill: str) -> Skill | None:
+        return next((s for s in self.skills if s.id == id_skill), None)
 
     @property
     def corpus(self) -> Path:
