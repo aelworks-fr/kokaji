@@ -940,6 +940,30 @@ def _corpus(args) -> int:
     return 0
 
 
+def _paquet_importer(args) -> int:
+    """RFC-023 D23.9 — la proposition qu'un paquet appelle, sur la sortie standard."""
+    from .conception.paquet import PaquetIllisible, en_yaml, importer_paquet
+
+    harness = None
+    if args.harness is not None:
+        try:
+            harness = charger(args.harness)
+        except ManifestInvalide as err:
+            print(f"✗ {err}", file=sys.stderr)
+            return 1
+    try:
+        fait = importer_paquet(args.dossier, harness=harness, agent=args.agent, source=args.source)
+    except PaquetIllisible as err:
+        print(f"✗ {err}", file=sys.stderr)
+        return 1
+    entete = ["# Proposition rendue par `kokaji paquet importer` — rien n'est écrit.",
+              "# Éprouve-la, complète ce qui suit, puis scelle-la."]
+    entete += ["# À écrire :"] + [f"#   - {x}" for x in fait.a_ecrire] if fait.a_ecrire else []
+    print("\n".join(entete))
+    print(en_yaml(fait.proposition), end="")
+    return 0
+
+
 def _rapporter(args) -> int:
     """RFC-020 — importer une conversation jouée ailleurs, à l'encre `rapporte`.
 
@@ -1910,6 +1934,16 @@ def main(argv: list[str] | None = None) -> int:
 
     from .comptes.modele import PORTEES
 
+    paquet = sous.add_parser("paquet", help="un paquet d'agent existant (RFC-023 D23.9)")
+    gestes_paquet = paquet.add_subparsers(dest="geste", required=True)
+    importer = gestes_paquet.add_parser(
+        "importer", help="lire un paquet Agent Skills et rendre une proposition — rien n'est écrit"
+    )
+    importer.add_argument("dossier", type=Path, help="le dossier du paquet")
+    importer.add_argument("--harness", type=Path, help="le harness visé : ses familles et capacités sont reprises")
+    importer.add_argument("--agent", type=Path, help="le fichier d'agent, s'il y en a plusieurs")
+    importer.add_argument("--source", default="", help="d'où vient le paquet, en clair — sa provenance")
+
     jeton = sous.add_parser("jeton", help="les jetons d'agent d'un compte (RFC-022)")
     gestes_jeton = jeton.add_subparsers(dest="geste", required=True)
     for nom_geste, aide in (
@@ -2087,6 +2121,8 @@ def main(argv: list[str] | None = None) -> int:
         return _corpus(args)
     if args.commande == "rapporter":
         return _rapporter(args)
+    if args.commande == "paquet":
+        return _paquet_importer(args)
     if args.commande == "tremper":
         return _tremper(args)
     if args.commande == "semer":
