@@ -74,8 +74,12 @@ def _forge(chemin: Path, sortie: Path, cibles: tuple[str, ...], trempe: bool = T
     for changement in resultat.changements:
         marque = {"nouveau": "+", "modifie": "~", "inchange": " "}[changement.etat]
         print(f"  {marque} {changement.cible}/{changement.kata}")
+        if changement.skills:
+            print(f"      périmée par : {', '.join(changement.skills)}")
     if not resultat.modifiees:
         print("  rien n'a changé depuis la forge précédente")
+    for signal in resultat.signalements:
+        print(f"  ⚠ {signal}")
     return 0
 
 

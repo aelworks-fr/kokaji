@@ -40,6 +40,10 @@ class Estampille:
     # prêt à l'usage : l'estampille empaquette ses capacités, ses effets et ses
     # vérificateurs, que l'agent CLI lira. Absent pour un pur échange.
     outil: dict | None = None
+    # RFC-023 D23.4 — les skills qu'embarque la coupe, avec l'empreinte de
+    # chacun : modifier un skill périme toutes les coupes qui le mobilisent, et
+    # le relevé de forge le dit coupe par coupe. Vide sans skill.
+    skills: tuple[tuple[str, str], ...] = ()
 
     def as_dict(self) -> dict:
         base = {
@@ -51,6 +55,8 @@ class Estampille:
         }
         if self.outil is not None:
             base["outil"] = self.outil
+        if self.skills:
+            base["skills"] = dict(self.skills)
         return base
 
 
@@ -374,6 +380,51 @@ def _bloc_etat(
     )
 
 
+def corps_de_skill(texte: str) -> str:
+    """Le corps d'un fichier Agent Skills, sans son en-tête YAML."""
+    if texte.startswith("---"):
+        lignes = texte.split("\n")
+        for rang in range(1, len(lignes)):
+            if lignes[rang].strip() == "---":
+                return "\n".join(lignes[rang + 1 :]).strip()
+    return texte.strip()
+
+
+def empreinte_de(texte: str) -> str:
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()[:12]
+
+
+def skills_du_kata(harness: Harness, kata: Kata) -> tuple[tuple[str, str], ...]:
+    """Les skills d'un kata et l'empreinte de leur fichier, dans l'ordre cité."""
+    retenus = []
+    for id_skill in kata.skills:
+        skill = harness.skill_par_id(id_skill)
+        if skill is not None:
+            retenus.append((skill.id, empreinte_de(skill.source.read_text(encoding="utf-8"))))
+    return tuple(retenus)
+
+
+def bloc_skills(harness: Harness, kata: Kata) -> str:
+    """Les corps des skills d'un kata, rangés par famille (RFC-023 D23.4).
+
+    L'ordre est celui du rangement déclaré (`skills.familles`), puis celui de la
+    liste du kata. La famille est un mot du harness : on l'écrit tel quel.
+    """
+    sections = []
+    for famille in harness.familles:
+        corps = []
+        for id_skill in kata.skills:
+            skill = harness.skill_par_id(id_skill)
+            if skill is not None and skill.famille == famille:
+                corps.append(corps_de_skill(skill.source.read_text(encoding="utf-8")))
+        if corps:
+            sections.append(f"### {famille}\n\n" + "\n\n".join(corps))
+    return "\n\n".join(sections)
+
+
+TITRE_DES_SKILLS = "## Manières de faire"
+
+
 def _normaliser(texte: str) -> str:
     """Efface les cicatrices des variables vides et fige la mise en forme."""
     texte = "\n".join(ligne.rstrip() for ligne in texte.split("\n"))
@@ -402,9 +453,21 @@ def forger(harness: Harness, kata: Kata, cible: Cible, template: str, registre: 
         "livrable_structure": _puces(source.get("livrable_structure") or []),
         "etat": _bloc_etat(harness, kata, cible, champs_kata, _natures(source)),
         "passage": str(source.get("passage") or "").strip(),
+        "skills": bloc_skills(harness, kata),
     }
 
     attendues = set(VARIABLE.findall(template))
+    # RFC-023 D23.4 — en forme agent, on ne devine pas où mettre les skills.
+    if harness.forme == "agent" and "skills" not in attendues:
+        raise ForgeImpossible(
+            f"{kata.id} : forme agent, et le gabarit ne place pas les skills — "
+            "ajoute {{ skills }} au gabarit (RFC-023 D23.4)"
+        )
+    if kata.skills and "skills" not in attendues:
+        raise ForgeImpossible(
+            f"{kata.id} : le kata mobilise des skills, et le gabarit ne les place pas — "
+            "ajoute {{ skills }} au gabarit (RFC-023 D23.4)"
+        )
     manquantes = sorted(attendues - set(valeurs))
     if manquantes:
         raise ForgeImpossible(
@@ -428,6 +491,7 @@ def forger(harness: Harness, kata: Kata, cible: Cible, template: str, registre: 
         version_coupe=empreinte,
         cible=cible.id,
         outil=_outil_de(kata),
+        skills=skills_du_kata(harness, kata),
     )
     marque = (
         f"\n<!-- {estampille.harness}/{estampille.kata} "
@@ -447,6 +511,10 @@ def _forger_orpheline(harness: Harness, kata: Kata, cible: Cible) -> Coupe:
     elle, ni la passerelle ni la capture ne sauraient dire ce qui a servi.
     """
     texte = kata.source.read_text(encoding="utf-8").strip() + "\n"
+    # RFC-023 D23.4 — un texte servi tel quel ne se touche pas : ses skills le
+    # suivent, sous un titre fixe, seule place qu'on puisse leur donner.
+    if kata.skills:
+        texte += f"\n{TITRE_DES_SKILLS}\n\n" + bloc_skills(harness, kata).strip() + "\n"
 
     # N2 — la coupe instrumentée s'obtient par enrichissement : le texte n'est
     # pas réécrit, l'instruction d'émission s'ajoute (RFC-008 §6). Le bloc est
@@ -474,6 +542,7 @@ def _forger_orpheline(harness: Harness, kata: Kata, cible: Cible) -> Coupe:
         version_coupe=empreinte,
         cible=cible.id,
         outil=_outil_de(kata),
+        skills=skills_du_kata(harness, kata),
     )
     marque = (
         f"\n<!-- {estampille.harness}/{estampille.kata} "

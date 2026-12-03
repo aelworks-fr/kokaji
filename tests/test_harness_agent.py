@@ -8,6 +8,7 @@ et chacun a été vu refuser en retirant la garde qu'il attaque.
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from kokaji.forge import ForgeImpossible, TrempeEchouee, forger_harness
 from kokaji.hds import ManifestInvalide, charger
 
 RACINE_PRODUIT = Path(__file__).resolve().parents[1]
@@ -74,6 +76,9 @@ corpus: corpus/
 """
 
 
+REGISTRE = "kata: { k1: K1, k2: K2 }\nlivrables: [L1, L2]\nchamps:\n  c1: un\n  c2: deux"
+
+
 def _skill(nom: str, description: str = "une description") -> str:
     return f"---\nname: {nom}\ndescription: {description}\n---\n\n# {nom}\n\nCorps.\n"
 
@@ -82,7 +87,7 @@ def _ecrire(racine: Path, manifest: str = AGENT, skills: dict | None = None) -> 
     for d in ("kata", "personas", "corpus", "agent", "hote"):
         (racine / d).mkdir(parents=True, exist_ok=True)
     (racine / "template.md").write_text("{{ role }}\n\n{{ skills }}", encoding="utf-8")
-    (racine / "registre.yaml").write_text("kata: {}", encoding="utf-8")
+    (racine / "registre.yaml").write_text(REGISTRE, encoding="utf-8")
     (racine / "kata" / "k1.yaml").write_text("role: r", encoding="utf-8")
     (racine / "agent" / "o.md").write_text("Tu orchestres.", encoding="utf-8")
     (racine / "hote" / "x.json").write_text("{}", encoding="utf-8")
@@ -240,6 +245,185 @@ class PaquetSabote(Bac):
             1,
         )
         self.assertIn("cibles[1].outils : réservé à une cible `packaging: agent`", self.fautes(manifest))
+
+
+
+# --- Lot B — la forge ----------------------------------------------------------
+
+
+class ForgeDuPaquet(Bac):
+    def forger(self, **kw):
+        h = charger(self.racine)
+        return forger_harness(h, sortie=self.racine / "dist", **kw)
+
+    def paquet(self) -> Path:
+        return self.racine / "dist" / "h" / "paquet"
+
+    def test_critere_2_le_paquet_et_ses_pieces(self):
+        _ecrire(self.racine)
+        self.forger()
+        p = self.paquet()
+        orchestrateur = (p / "agents" / "h.md").read_text(encoding="utf-8")
+        self.assertIn('name: "O"', orchestrateur)
+        self.assertIn('  - "lire"', orchestrateur)
+        self.assertEqual((p / "skills" / "s1" / "SKILL.md").read_text(encoding="utf-8"), _skill("s1"))
+        coupe = (p / "compile" / "k1.md").read_text(encoding="utf-8")
+        # Rangés par famille, dans l'ordre déclaré du rangement.
+        self.assertLess(coupe.index("### f1"), coupe.index("### f2"))
+        self.assertNotIn("name: s1", coupe, "l'en-tête d'un skill ne passe pas dans la coupe")
+        self.assertEqual((p / "x.json").read_text(encoding="utf-8"), "{}")
+
+    def test_critere_2_deux_forges_rendent_le_meme_paquet(self):
+        _ecrire(self.racine)
+        self.forger()
+        premier = {f.relative_to(self.paquet()): f.read_bytes() for f in self.paquet().rglob("*") if f.is_file()}
+        self.forger()
+        second = {f.relative_to(self.paquet()): f.read_bytes() for f in self.paquet().rglob("*") if f.is_file()}
+        self.assertEqual(premier, second)
+
+    def test_une_piece_retiree_ne_survit_pas(self):
+        _ecrire(self.racine)
+        self.forger()
+        (self.paquet() / "reste.txt").write_text("vieux", encoding="utf-8")
+        self.forger()
+        self.assertFalse((self.paquet() / "reste.txt").exists())
+
+    def test_critere_4_un_skill_modifie_perime_les_coupes_qui_le_mobilisent(self):
+        manifest = AGENT.replace(
+            "chaine:",
+            "  - id: k2\n    nom: K2\n    source: kata/k2.yaml\n    livrable: L2\n    amont: []\n"
+            "    herite: []\n    produit:\n      - k2.c2: fait_etabli\n    skills: [s2]\nchaine:",
+            1,
+        ).replace("    - { id: k1, type: kata, nom: K1 }", "    - { id: k1, type: kata, nom: K1 }\n    - { id: k2, type: kata, nom: K2 }")
+        _ecrire(self.racine, manifest)
+        (self.racine / "kata" / "k2.yaml").write_text("role: r", encoding="utf-8")
+        self.forger()
+        (self.racine / "skills" / "s1" / "SKILL.md").write_text(_skill("s1") + "\nUne phrase de plus.\n", encoding="utf-8")
+        resultat = self.forger()
+        par_coupe = {(c.cible, c.kata): c for c in resultat.changements}
+        self.assertEqual(par_coupe[("paquet", "k1")].etat, "modifie")
+        self.assertEqual(par_coupe[("paquet", "k1")].skills, ("s1",))
+        self.assertEqual(par_coupe[("paquet", "k2")].etat, "inchange", "k2 ne mobilise pas s1")
+        self.assertEqual(par_coupe[("paquet", "k2")].skills, ())
+        releve = (self.racine / "dist" / "h" / "CHANGEMENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Skill(s) qui l'ont périmée : s1.", releve)
+
+    def test_l_estampille_porte_l_empreinte_des_skills(self):
+        _ecrire(self.racine)
+        resultat = self.forger()
+        estampille = resultat.coupes[0].estampille.as_dict()
+        self.assertEqual(sorted(estampille["skills"]), ["s1", "s2"])
+
+    def test_un_skill_que_personne_ne_cite_est_signale_pas_refuse(self):
+        manifest = AGENT.replace("skills: [s1, s2]", "skills: [s1]").replace("skills: [s2]", "skills: []")
+        _ecrire(self.racine, manifest)
+        resultat = self.forger()
+        self.assertEqual(len(resultat.signalements), 1)
+        self.assertIn("'s2'", resultat.signalements[0])
+
+    def test_sabotage_6_gabarit_sans_place_pour_les_skills(self):
+        _ecrire(self.racine)
+        (self.racine / "template.md").write_text("{{ role }}", encoding="utf-8")
+        with self.assertRaises(ForgeImpossible) as err:
+            self.forger()
+        self.assertIn("{{ skills }}", str(err.exception))
+
+    def test_sabotage_6_forme_agent_sans_skills_au_kata(self):
+        # Même sans skill au kata, la forme agent exige la place des skills.
+        _ecrire(self.racine, AGENT.replace("    skills: [s1, s2]\n", ""))
+        (self.racine / "template.md").write_text("{{ role }}", encoding="utf-8")
+        with self.assertRaises(ForgeImpossible) as err:
+            self.forger()
+        self.assertIn("forme agent, et le gabarit ne place pas les skills", str(err.exception))
+
+    def test_sabotage_6_kata_a_skills_en_forme_conversation(self):
+        debut = AGENT.index("orchestrateur:\n")
+        fin = AGENT.index("kata:\n")
+        manifest = (
+            (AGENT[:debut] + AGENT[fin:])
+            .replace("  forme: agent\n", "  forme: conversation\n")
+            .replace("    packaging: agent\n", "    packaging: dossier\n")
+        )
+        manifest = re.sub(r"    disposition:\n(.*\n)*?    fichiers:\n.*\n", "", manifest)
+        _ecrire(self.racine, manifest)
+        (self.racine / "template.md").write_text("{{ role }}", encoding="utf-8")
+        with self.assertRaises(ForgeImpossible) as err:
+            self.forger()
+        self.assertIn("le kata mobilise des skills", str(err.exception))
+
+    def test_sabotage_7_la_table_suit_le_manifest_sans_retouche(self):
+        _ecrire(self.racine)
+        (self.racine / "agent" / "o.md").write_text("Tu orchestres.\n\n{{ table_des_kata }}", encoding="utf-8")
+        self.forger()
+        table = (self.paquet() / "agents" / "h.md").read_text(encoding="utf-8")
+        self.assertIn("| k1 | K1 | L1 |", table)
+        self.assertIn("`compile/k1.md`", table)
+        manifest = AGENT.replace(
+            "chaine:",
+            "  - id: k2\n    nom: K2\n    source: kata/k2.yaml\n    livrable: L2\n    amont: [k1]\n"
+            "    herite: [k1.c1]\n    produit:\n      - k2.c2: fait_etabli\n    skills: [s1]\nchaine:",
+            1,
+        ).replace(
+            "    - { id: k1, type: kata, nom: K1 }\n  aretes: []",
+            "    - { id: k1, type: kata, nom: K1 }\n    - { id: k2, type: kata, nom: K2 }\n"
+            "  aretes:\n    - { de: k1, vers: k2, label: suite }",
+        )
+        (self.racine / "harness.yaml").write_text(manifest, encoding="utf-8")
+        (self.racine / "kata" / "k2.yaml").write_text("role: r", encoding="utf-8")
+        self.forger()
+        table = (self.paquet() / "agents" / "h.md").read_text(encoding="utf-8")
+        self.assertIn("| k2 | K2 | L2 | k1 |", table)
+        self.assertIn("| k1 | K1 | L1 | — | k2 |", table)
+
+    def test_l_orchestrateur_refuse_une_autre_variable(self):
+        _ecrire(self.racine)
+        (self.racine / "agent" / "o.md").write_text("{{ role }}", encoding="utf-8")
+        with self.assertRaises(ForgeImpossible) as err:
+            self.forger()
+        self.assertIn("orchestrateur : variable(s) sans valeur — role", str(err.exception))
+
+    def test_l_orchestrateur_est_trempe_comme_une_coupe(self):
+        _ecrire(self.racine, AGENT.replace("vocabulaire_interdit: []", "vocabulaire_interdit: [banni]"))
+        (self.racine / "agent" / "o.md").write_text("Tu orchestres, banni.", encoding="utf-8")
+        with self.assertRaises(TrempeEchouee) as err:
+            self.forger()
+        self.assertIn("paquet/orchestrateur", str(err.exception))
+
+    def test_sabotage_9_un_fichier_d_hote_n_est_jamais_execute(self):
+        _ecrire(self.racine)
+        temoin = self.racine / "temoin"
+        script = f"#!/bin/sh\ntouch {temoin}\n"
+        (self.racine / "hote" / "x.json").write_text(script, encoding="utf-8")
+        (self.racine / "hote" / "x.json").chmod(0o755)
+        self.forger()
+        self.assertFalse(temoin.exists())
+        self.assertEqual((self.paquet() / "x.json").read_text(encoding="utf-8"), script)
+
+    def test_sabotage_10_contrebande_par_skill(self):
+        _ecrire(self.racine)
+        (self.racine / "registre.yaml").write_text(REGISTRE + "\n  c9: hors contrat\n", encoding="utf-8")
+        (self.racine / "skills" / "s1" / "SKILL.md").write_text(_skill("s1") + "\nTu remplis c9.\n", encoding="utf-8")
+        with self.assertRaises(TrempeEchouee) as err:
+            self.forger()
+        self.assertIn("le skill s1 cite 'c9', hors de son contrat", str(err.exception))
+
+    def test_sabotage_11_vocabulaire_interdit_dans_un_skill(self):
+        _ecrire(self.racine, AGENT.replace("vocabulaire_interdit: []", "vocabulaire_interdit: [banni]"))
+        (self.racine / "skills" / "s2" / "SKILL.md").write_text(_skill("s2") + "\nUn mot banni.\n", encoding="utf-8")
+        with self.assertRaises(TrempeEchouee) as err:
+            self.forger()
+        self.assertIn("banni", str(err.exception))
+
+    def test_l_atelier_agent_se_forge(self):
+        h = charger(RACINE_PRODUIT / "atelier" / "agent")
+        with tempfile.TemporaryDirectory() as sortie:
+            resultat = forger_harness(h, sortie=sortie)
+            paquet = Path(sortie) / "atelier-agent" / "paquet"
+            self.assertTrue((paquet / "agents" / "atelier-agent.agent.md").is_file())
+            for k in ("idee", "cadrage", "decoupage"):
+                self.assertTrue((paquet / "skills" / "atelier-agent-kata" / "compile" / f"{k}.md").is_file())
+                self.assertTrue((Path(sortie) / "atelier-agent" / "sobre" / f"{k}.md").is_file())
+            self.assertEqual(resultat.signalements, ())
 
 
 if __name__ == "__main__":
