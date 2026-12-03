@@ -86,6 +86,9 @@ class Declaration:
     version_kata_supposee: str = ""
     decoupage_corrige: bool = False
     source: str = "reel"
+    # RFC-023 D23.8 — un paquet joué chez l'hôte traverse plusieurs kata : on dit
+    # par où l'échange est entré, `orchestrateur` ou l'id d'un kata. Facultatif.
+    point_d_entree: str = ""
 
 
 class HorsFrontiere(ValueError):
@@ -236,6 +239,16 @@ def _verifier(harness: Harness, tours: list[dict], declaration: Declaration) -> 
             raise ValueError(f"rôle hors liste : {tour.get('role')!r} (attendu : {', '.join(ROLES)})")
     if declaration.source not in ("reel", "scenario", "simule"):
         raise ValueError(f"source hors liste : {declaration.source!r}")
+    entree = declaration.point_d_entree
+    if entree == "orchestrateur":
+        if harness.forme != "agent":
+            raise ValueError(
+                "point d'entrée `orchestrateur` : réservé à un harness `forme: agent` (RFC-023 D23.8)"
+            )
+    elif entree and harness.kata_par_id(entree) is None:
+        connus = ", ".join(["orchestrateur"] if harness.forme == "agent" else [])
+        connus = ", ".join(x for x in (connus, ", ".join(k.id for k in harness.kata)) if x)
+        raise ValueError(f"point d'entrée inconnu : {entree!r} (connus : {connus})")
 
 
 def _fiche(identifiant: str, harness: Harness, declaration: Declaration, praticien: str,
@@ -272,6 +285,7 @@ def _fiche(identifiant: str, harness: Harness, declaration: Declaration, pratici
             "date_origine": declaration.date_origine,
             "source_texte": declaration.source_texte,
             "decoupage_corrige": bool(declaration.decoupage_corrige),
+            **({"point_d_entree": declaration.point_d_entree} if declaration.point_d_entree else {}),
             "rapporte_le": quand,
             "rapporte_par": ecrit_par,
         },

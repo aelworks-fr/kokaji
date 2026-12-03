@@ -982,7 +982,7 @@ def _rapporter(args) -> int:
         kata=args.kata, kin=args.kin or "", moteur_origine=args.moteur or "",
         date_origine=args.date or "", source_texte=args.source_texte or "",
         version_kata_supposee=args.version_kata or "", decoupage_corrige=corrige,
-        source=args.source,
+        source=args.source, point_d_entree=args.point_d_entree or "",
     )
     try:
         ha = rapporter(
@@ -1862,6 +1862,10 @@ def main(argv: list[str] | None = None) -> int:
     rapporter_.add_argument("--source-texte", dest="source_texte", help="d'où vient le texte, en clair")
     rapporter_.add_argument("--version-kata", dest="version_kata", help="la version du kata supposée")
     rapporter_.add_argument("--source", default="reel", choices=("reel", "scenario", "simule"))
+    rapporter_.add_argument(
+        "--point-d-entree", dest="point_d_entree",
+        help="par où l'échange est entré — `orchestrateur` ou un kata (harness agent, RFC-023 D23.8)",
+    )
     rapporter_.add_argument("--corpus", dest="corpus_nom", help="le corpus visé")
     rapporter_.add_argument("--praticien", help="le compte de la personne qui rapporte")
 

@@ -172,6 +172,9 @@ declaration:                    # tout ceci est à l'encre déclarée
   date_origine: 2026-08-12
   source_texte: "conversation menée dans un chat généraliste"
   decoupage_corrige: true
+  point_d_entree: orchestrateur # optionnel (RFC-023 D23.8) : un paquet joué chez
+                                # l'hôte traverse plusieurs kata ; `orchestrateur`
+                                # (harness agent seulement) ou l'id d'un kata
 conformite:                     # rempli par la trempe a posteriori
   verdict: conteste             # conforme | conteste
   detail: "l'étape de cadrage est entamée mais le déroulé dévie en découpage"

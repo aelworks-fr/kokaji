@@ -426,5 +426,119 @@ class ForgeDuPaquet(Bac):
             self.assertEqual(resultat.signalements, ())
 
 
+def _charger_l_injecteur(coupes: Path):
+    """Le hook de la passerelle, sans litellm : seule sa classe mère est simulée."""
+    import importlib.util
+    import types
+    from unittest import mock
+
+    simules = {nom: types.ModuleType(nom) for nom in ("litellm", "litellm.integrations", "litellm.integrations.custom_logger")}
+    simules["litellm.integrations.custom_logger"].CustomLogger = object
+    chemin = RACINE_PRODUIT / "dojo" / "litellm" / "hooks" / "coupe_injector.py"
+    spec = importlib.util.spec_from_file_location("coupe_injector_essai", chemin)
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, simules):  # rien ne fuit vers les autres tests
+        spec.loader.exec_module(module)
+    module.COUPES_DIR = coupes
+    return module
+
+
+class ServiDuDojo(unittest.TestCase):
+    """Lot C — chaque kata compilé se joue au dojo, le paquet jamais (D23.8)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.coupes = Path(cls._tmp.name)
+        cls.harness = charger(RACINE_PRODUIT / "atelier" / "agent")
+        forger_harness(cls.harness, sortie=cls.coupes)
+        cls.injecteur = _charger_l_injecteur(cls.coupes)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_critere_5_le_kata_compile_est_servi_depuis_la_cible_a_plat(self):
+        import asyncio
+
+        hook = self.injecteur.CoupeInjector()
+        data = {"model": "atelier-agent/cadrage", "messages": [{"role": "user", "content": "bonjour"}]}
+        asyncio.run(hook.async_pre_call_hook(None, None, data, "acompletion"))
+        attendue = (self.coupes / "atelier-agent" / "sobre" / "cadrage.md").read_text(encoding="utf-8")
+        self.assertEqual(data["messages"][0], {"role": "system", "content": attendue})
+        self.assertIn("## Tes manières de faire", attendue)
+        identite = data["metadata"]["spend_logs_metadata"]
+        self.assertEqual((identite["harness"], identite["kata"], identite["cible"]), ("atelier-agent", "cadrage", "sobre"))
+        self.assertTrue(identite["version_coupe"])
+
+    def test_le_paquet_ne_se_sert_pas_au_dojo(self):
+        hook = self.injecteur.CoupeInjector()
+        with self.assertRaises(self.injecteur.CoupeIntrouvable) as err:
+            hook._resoudre("atelier-agent/cadrage@paquet", "base")
+        self.assertIn("paquet pour un hôte d'agent", str(err.exception))
+
+    def test_le_paquet_ne_compte_pas_parmi_les_cibles_au_choix(self):
+        # Deux cibles forgées, dont un paquet : la cible à plat est sans ambiguïté.
+        hook = self.injecteur.CoupeInjector()
+        self.assertEqual(hook._resoudre("atelier-agent/idee", "base")[2], "sobre")
+
+    def test_la_passerelle_ne_declare_pas_le_paquet(self):
+        from kokaji.passerelle import modeles_virtuels
+
+        noms = modeles_virtuels(self.harness)
+        self.assertIn("atelier-agent/idee@sobre", noms)
+        self.assertNotIn("atelier-agent/idee@paquet", noms)
+
+
+class RapporteDUnPaquet(unittest.TestCase):
+    """Lot C — la pratique d'un paquet joué chez l'hôte entre rapportée (D23.8)."""
+
+    TOURS = ({"role": "humain", "texte": "Une idée."}, {"role": "kata", "texte": "Laquelle ?"})
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.corpus = Path(self._tmp.name)
+        self.harness = charger(RACINE_PRODUIT / "atelier" / "agent")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def rapporter(self, harness=None, **declaration):
+        from kokaji.corpus.rapporte import Declaration, rapporter
+
+        return rapporter(
+            harness or self.harness, list(self.TOURS), Declaration(kata="idee", **declaration),
+            corpus=self.corpus, praticien="p", quand="2026-12-03T10:00:00+00:00",
+        )
+
+    def entete(self, ha) -> dict:
+        import yaml
+
+        fiche = next(ha.dossier.glob("*.md")) if ha.dossier.is_dir() else ha.dossier
+        return yaml.safe_load(fiche.read_text(encoding="utf-8").split("---")[1])
+
+    def test_le_point_d_entree_orchestrateur_est_declare(self):
+        ha = self.rapporter(point_d_entree="orchestrateur")
+        self.assertEqual(self.entete(ha)["declaration"]["point_d_entree"], "orchestrateur")
+
+    def test_un_kata_peut_etre_le_point_d_entree(self):
+        ha = self.rapporter(point_d_entree="cadrage")
+        self.assertEqual(self.entete(ha)["declaration"]["point_d_entree"], "cadrage")
+
+    def test_sans_point_d_entree_la_declaration_ne_change_pas(self):
+        self.assertNotIn("point_d_entree", self.entete(self.rapporter())["declaration"])
+
+    def test_un_point_d_entree_inconnu_est_refuse(self):
+        with self.assertRaises(ValueError) as err:
+            self.rapporter(point_d_entree="ailleurs")
+        self.assertIn("point d'entrée inconnu : 'ailleurs'", str(err.exception))
+
+    def test_l_orchestrateur_n_entre_pas_dans_un_harness_conversation(self):
+        conversation = charger(RACINE_PRODUIT / "atelier")
+        with self.assertRaises(ValueError) as err:
+            self.rapporter(conversation, point_d_entree="orchestrateur")
+        self.assertIn("réservé à un harness `forme: agent`", str(err.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
